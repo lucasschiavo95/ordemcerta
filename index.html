@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f8f8f6" />
+    <meta name="description" content="OrdemCerta organiza clientes, equipamentos e ordens de serviço da sua assistência técnica." />
+    <title>OrdemCerta · Assistência técnica sem improviso</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell" id="app">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#inicio" aria-label="OrdemCerta, início" data-view="home">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 3.5 33.5 9v9.8c0 8.5-5.7 14.5-13.5 18-7.8-3.5-13.5-9.5-13.5-18V9L20 3.5Z" fill="currentColor"/><path d="m12.8 20.2 4.7 4.5 9.8-10" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="brand-copy"><strong>ordem<span>certa</span></strong><small>GESTÃO DE ASSISTÊNCIA</small></span>
+        </a>
+
+        <div class="workspace-switcher">
+          <span class="workspace-avatar">OF</span>
+          <span class="workspace-copy"><strong>Oficina do Felipe</strong><small>Plano demonstração</small></span>
+          <span class="chevron">⌄</span>
+        </div>
+
+        <nav class="main-nav" aria-label="Navegação principal">
+          <p class="nav-caption">MENU PRINCIPAL</p>
+          <button class="nav-item active" data-view="home"><span class="nav-icon" data-icon="grid"></span><span>Visão geral</span></button>
+          <button class="nav-item" data-view="orders"><span class="nav-icon" data-icon="clipboard"></span><span>Ordens de serviço</span><span class="nav-badge" id="nav-open-count">0</span></button>
+          <button class="nav-item" data-view="customers"><span class="nav-icon" data-icon="users"></span><span>Clientes</span></button>
+          <button class="nav-item" data-view="catalog"><span class="nav-icon" data-icon="wrench"></span><span>Serviços</span></button>
+          <button class="nav-item" data-view="reports"><span class="nav-icon" data-icon="chart"></span><span>Relatórios</span></button>
+          <p class="nav-caption nav-caption-spaced">ACESSO DO CLIENTE</p>
+          <button class="nav-item" data-view="portal"><span class="nav-icon" data-icon="external"></span><span>Consulta de reparo</span></button>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <button class="nav-item" data-view="settings"><span class="nav-icon" data-icon="settings"></span><span>Configurações</span></button>
+          <div class="help-card"><span class="help-bulb">✦</span><strong>Precisa de uma mão?</strong><p>Veja como deixar sua rotina mais leve.</p><button class="text-link" id="help-button">Acessar guia <span>→</span></button></div>
+          <button class="profile-button" id="profile-button" aria-label="Perfil de Rafael Mendes">
+            <span class="profile-avatar">RM</span><span class="profile-copy"><strong>Rafael Mendes</strong><small>Administrador</small></span><span class="profile-more">•••</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" aria-label="Abrir menu"><span data-icon="menu"></span></button>
+          <div class="breadcrumbs"><span>Oficina do Felipe</span><span class="crumb-sep">/</span><strong id="crumb-current">Visão geral</strong></div>
+          <div class="topbar-actions">
+            <label class="global-search"><span data-icon="search"></span><input id="global-search" type="search" placeholder="Buscar ordem, cliente..." autocomplete="off" /><kbd>⌘ K</kbd></label>
+            <button class="icon-button notification-button" id="notifications-button" aria-label="Notificações"><span data-icon="bell"></span><i></i></button>
+            <span class="topbar-divider"></span>
+            <button class="topbar-date" id="topbar-date"></button>
+          </div>
+        </header>
+
+        <div class="content-wrap" id="view-container"></div>
+      </main>
+    </div>
+
+    <div id="modal-root"></div>
+    <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+    <input type="file" id="import-file" accept="application/json,.json" hidden />
+    <script src="./core.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
