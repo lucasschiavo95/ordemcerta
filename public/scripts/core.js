@@ -128,6 +128,24 @@
     return transition.ok ? transition : { ok: true, order: updated };
   }
 
+  function declineQuote(order, now = new Date()) {
+    if (order.status !== "awaiting_approval" || order.quote?.status !== "sent") return { ok: false, error: "Este orçamento não está aguardando uma resposta." };
+    return {
+      ok: true,
+      order: {
+        ...order,
+        status: "canceled",
+        quote: { ...order.quote, status: "declined" },
+        updatedAt: now.toISOString(),
+        timeline: [...(order.timeline || []), {
+          at: now.toISOString(),
+          title: "Orçamento recusado",
+          detail: "Cliente recusou o orçamento. A ordem foi cancelada.",
+        }],
+      },
+    };
+  }
+
   function markPaid(order, method = "Pix", now = new Date()) {
     if (order.status === "canceled") return { ok: false, error: "Uma ordem cancelada não pode receber pagamento." };
     if (order.status === "delivered") return { ok: false, error: "A ordem já foi entregue." };
@@ -193,6 +211,7 @@
       if (!STATUS[order.status]) return fail(`A ordem ${order.code} tem um status desconhecido.`);
       if (!order.device || !["type", "brand", "model"].every((key) => typeof order.device[key] === "string")) return fail(`A ordem ${order.code} está sem os dados do equipamento.`);
       if (!order.quote || !Number.isFinite(Number(order.quote.amount)) || Number(order.quote.amount) < 0) return fail(`A ordem ${order.code} tem um orçamento inválido.`);
+      if (order.quote.status != null && !["pending", "draft", "sent", "approved", "declined"].includes(order.quote.status)) return fail(`A ordem ${order.code} tem um estado de orçamento inválido.`);
       if (order.quote.serviceId != null && typeof order.quote.serviceId !== "string") return fail(`A ordem ${order.code} tem uma referência de serviço inválida.`);
       if (order.quote.serviceName != null && typeof order.quote.serviceName !== "string") return fail(`A ordem ${order.code} tem o nome de serviço inválido.`);
       if (!order.payment || !["pending", "paid"].includes(order.payment.status)) return fail(`A ordem ${order.code} tem um estado de pagamento inválido.`);
@@ -221,5 +240,5 @@
     };
   }
 
-  return Object.freeze({ STATUS, NEXT, normalizeText, makeCode, createOrder, transitionOrder, recordDiagnosis, approveQuote, markPaid, matchesQuery, getMetrics, safeId, validateSnapshot });
+  return Object.freeze({ STATUS, NEXT, normalizeText, makeCode, createOrder, transitionOrder, recordDiagnosis, approveQuote, declineQuote, markPaid, matchesQuery, getMetrics, safeId, validateSnapshot });
 });

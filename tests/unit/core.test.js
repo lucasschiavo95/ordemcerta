@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const core = require("../core.js");
+const core = require("../../public/scripts/core.js");
 
 test("creates a well-formed service order and sequential code", () => {
   const result = core.createOrder({ customerId: "c1", type: "Celular", brand: "Samsung", model: "S23", issue: "Tela quebrada", quoteAmount: 350 }, [{ code: "OC-26-1044" }], new Date("2026-12-24T12:00:00Z"));
@@ -32,6 +32,18 @@ test("enforces approval before repair when a quote exists", () => {
   assert.equal(approved.ok, true);
   assert.equal(approved.order.quote.status, "approved");
   assert.equal(approved.order.status, "repairing");
+});
+
+test("declining a sent quote cancels the order and records the reason in history", () => {
+  const now = new Date("2026-12-24T12:00:00Z");
+  const order = { status: "awaiting_approval", quote: { amount: 200, status: "sent" }, timeline: [] };
+  const declined = core.declineQuote(order, now);
+  assert.equal(declined.ok, true);
+  assert.equal(declined.order.status, "canceled");
+  assert.equal(declined.order.quote.status, "declined");
+  assert.equal(declined.order.timeline.at(-1).title, "Orçamento recusado");
+  assert.equal(order.status, "awaiting_approval");
+  assert.equal(core.declineQuote({ ...order, status: "repairing" }, now).ok, false);
 });
 
 test("blocks invalid status changes and records valid transitions", () => {
@@ -99,6 +111,7 @@ test("validates backup references, statuses, and numeric amounts", () => {
     services: [{ id: "s1", name: "Diagnóstico", price: 0 }],
   };
   assert.equal(core.validateSnapshot(valid).ok, true);
+  assert.equal(core.validateSnapshot({ ...valid, orders: [{ ...valid.orders[0], status: "canceled", quote: { amount: 200, status: "declined" } }] }).ok, true);
   assert.match(core.validateSnapshot({ ...valid, orders: [{ ...valid.orders[0], customerId: "missing" }] }).error, /sem um cliente/);
   assert.match(core.validateSnapshot({ ...valid, orders: [{ ...valid.orders[0], status: "unknown" }] }).error, /status desconhecido/);
 });
