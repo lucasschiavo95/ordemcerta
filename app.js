@@ -297,7 +297,7 @@
     const stageNames = ["Recebido", "Em análise", "Em reparo", "Pronto", "Entregue"];
     const index = portalStatusIndex(order.status);
     const safePhone = String(customer?.phone || "").replace(/\D/g, "");
-    return `<div class="portal-order"><div class="portal-order-head"><div><h3>${esc(order.device.brand)} ${esc(order.device.model)}</h3><p>Ordem ${esc(order.code)} · ${esc(customer?.name || "Cliente")}</p></div>${statusBadge(order.status)}</div>${order.status === "canceled" ? `<p style="margin:14px 0 0;color:#af6151">Esta ordem foi cancelada. Fale com a oficina se precisar de ajuda.</p>` : `<div class="portal-progress" role="progressbar" aria-label="Progresso do reparo" aria-valuemin="0" aria-valuemax="4" aria-valuenow="${index}" aria-valuetext="${esc(stageNames[index])}">${stageNames.map((_, step) => `<span class="portal-step ${step <= index ? "done" : ""}"></span>`).join("")}</div><div class="portal-progress-labels">${stageNames.map((name, step) => `<span style="color:${step === index ? "#35765c" : ""}">${name}</span>`).join("")}</div>`}${order.quote.amount ? `<div class="portal-quote"><div><strong>Orçamento ${order.quote.status === "approved" ? "aprovado" : "do serviço"}</strong><span>${order.quote.status === "sent" ? "Aguardando sua aprovação." : "Valor informado pela assistência técnica."}</span></div><strong>${currency(order.quote.amount)}</strong></div>` : ""}<p class="portal-meta">Última atualização: ${formatDateTime(order.updatedAt)} · Para sua segurança, telefone final ${safePhone.slice(-4) || "—"}</p></div>`;
+    return `<div class="portal-order"><div class="portal-order-head"><div><h3>${esc(order.device.brand)} ${esc(order.device.model)}</h3><p>Ordem ${esc(order.code)} · ${esc(customer?.name || "Cliente")}</p></div>${statusBadge(order.status)}</div>${order.status === "canceled" ? `<p style="margin:14px 0 0;color:#af6151">Esta ordem foi cancelada. Fale com a oficina se precisar de ajuda.</p>` : `<div class="portal-progress" role="progressbar" aria-label="Progresso do reparo" aria-valuemin="0" aria-valuemax="4" aria-valuenow="${index}" aria-valuetext="${esc(stageNames[index])}">${stageNames.map((_, step) => `<span class="portal-step ${step <= index ? "done" : ""}"></span>`).join("")}</div><div class="portal-progress-labels">${stageNames.map((name, step) => `<span style="color:${step === index ? "#35765c" : ""}">${name}</span>`).join("")}</div>`}${order.quote.amount ? `<div class="portal-quote"><div><strong>${order.quote.serviceName ? `Orçamento · ${esc(order.quote.serviceName)}` : `Orçamento ${order.quote.status === "approved" ? "aprovado" : "do serviço"}`}</strong><span>${order.quote.status === "sent" ? "Aguardando sua aprovação." : "Valor informado pela assistência técnica."}</span>${order.observations ? `<span>${esc(order.observations)}</span>` : ""}</div><strong>${currency(order.quote.amount)}</strong></div>` : ""}<p class="portal-meta">Última atualização: ${formatDateTime(order.updatedAt)} · Para sua segurança, telefone final ${safePhone.slice(-4) || "—"}</p></div>`;
   }
   function renderPortal() {
     return `${pageHeading("Consulta de reparo", "Acompanhe uma ordem usando o código recebido na oficina.", "", "PORTAL DO CLIENTE")}
@@ -352,6 +352,7 @@
     const buttons = [];
     if (order.status === "received") buttons.push(`<button class="button button-primary small" data-action="transition" data-id="${esc(order.id)}" data-next="diagnosing">${icon("spark")} Iniciar análise</button>`);
     if (order.status === "diagnosing") {
+      buttons.push(`<button class="button small" data-action="open-diagnosis" data-id="${esc(order.id)}">${order.diagnosis ? "Editar diagnóstico" : "Registrar diagnóstico"}</button>`);
       buttons.push(`<button class="button button-primary small" data-action="open-quote" data-id="${esc(order.id)}">Enviar orçamento</button>`);
       if (!order.quote.amount) buttons.push(`<button class="button small" data-action="transition" data-id="${esc(order.id)}" data-next="repairing">Iniciar sem orçamento</button>`);
     }
@@ -380,7 +381,12 @@
 
   function openQuote(order) {
     const prev = order.quote.amount ? Number(order.quote.amount).toFixed(2) : "";
-    showModal(`<div class="modal-header"><div><h2 id="dialog-title">Enviar orçamento</h2><p>${esc(order.code)} · ${esc(order.device.brand)} ${esc(order.device.model)}</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><form id="quote-form" data-id="${esc(order.id)}"><div class="modal-body"><div class="form-grid"><div class="form-field full"><label for="quote-amount">Valor total do serviço <span class="required">*</span></label><input id="quote-amount" name="amount" type="number" min="0.01" step="0.01" value="${prev}" required placeholder="0,00" /></div><div class="form-field full"><label for="quote-note">Observação para o cliente</label><textarea id="quote-note" name="note" placeholder="Ex.: inclui peça e mão de obra.">${esc(order.observations || "")}</textarea></div><p class="form-note">Ao enviar, o status passa para “Aguardando aprovação”. O cliente pode consultar pelo código da ordem no portal.</p></div></div><div class="modal-footer"><div class="modal-footer-right"><button type="button" class="button" data-action="close-modal">Cancelar</button><button class="button button-primary">Salvar e enviar</button></div></div></form>`, "modal-small");
+    const templates = data.services.filter((service) => Number(service.price) > 0);
+    const templateOptions = templates.map((service) => `<option value="${esc(service.id)}" ${service.id === order.quote.serviceId ? "selected" : ""}>${esc(service.name)} · ${currency(service.price)}</option>`).join("");
+    showModal(`<div class="modal-header"><div><h2 id="dialog-title">Enviar orçamento</h2><p>${esc(order.code)} · ${esc(order.device.brand)} ${esc(order.device.model)}</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><form id="quote-form" data-id="${esc(order.id)}"><div class="modal-body"><div class="form-grid">${templates.length ? `<div class="form-field full"><label for="quote-service-template">Usar referência do catálogo</label><select id="quote-service-template" name="serviceId"><option value="">Escolha um serviço para preencher os campos</option>${templateOptions}</select><span class="field-hint">O valor e a descrição serão preenchidos; você ainda pode ajustá-los.</span></div>` : ""}<div class="form-field full"><label for="quote-amount">Valor total do serviço <span class="required">*</span></label><input id="quote-amount" name="amount" type="number" min="0.01" step="0.01" value="${prev}" required placeholder="0,00" /></div><div class="form-field full"><label for="quote-note">Observação para o cliente</label><textarea id="quote-note" name="note" placeholder="Ex.: inclui peça e mão de obra.">${esc(order.observations || "")}</textarea></div><p class="form-note">Ao enviar, o status passa para “Aguardando aprovação”. O cliente pode consultar pelo código da ordem no portal.</p></div></div><div class="modal-footer"><div class="modal-footer-right"><button type="button" class="button" data-action="close-modal">Cancelar</button><button class="button button-primary">Salvar e enviar</button></div></div></form>`, "modal-small");
+  }
+  function openDiagnosis(order) {
+    showModal(`<div class="modal-header"><div><h2 id="dialog-title">${order.diagnosis ? "Editar diagnóstico" : "Registrar diagnóstico"}</h2><p>${esc(order.code)} · ${esc(order.device.brand)} ${esc(order.device.model)}</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><form id="diagnosis-form" data-id="${esc(order.id)}"><div class="modal-body"><div class="form-field"><label for="order-diagnosis">Diagnóstico técnico <span class="required">*</span></label><textarea id="order-diagnosis" name="diagnosis" required placeholder="Descreva o defeito identificado e o reparo recomendado.">${esc(order.diagnosis || "")}</textarea><span class="field-hint">O diagnóstico aparece nos detalhes internos da ordem.</span></div></div><div class="modal-footer"><div class="modal-footer-right"><button type="button" class="button" data-action="close-modal">Cancelar</button><button class="button button-primary">Salvar diagnóstico</button></div></div></form>`, "modal-small");
   }
   function openPayment(order) {
     showModal(`<div class="modal-header"><div><h2 id="dialog-title">Registrar pagamento</h2><p>${esc(order.code)} · ${esc(order.device.brand)} ${esc(order.device.model)}</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><form id="payment-form" data-id="${esc(order.id)}"><div class="modal-body"><div class="form-grid"><div class="form-field"><label>Valor do orçamento</label><input value="${currency(order.quote.amount)}" disabled /></div><div class="form-field"><label for="payment-method">Forma de pagamento</label><select id="payment-method" name="method"><option>Pix</option><option>Cartão de débito</option><option>Cartão de crédito</option><option>Dinheiro</option><option>Transferência</option></select></div><p class="form-note">Este registro atualiza o histórico e os indicadores de faturamento no navegador.</p></div></div><div class="modal-footer"><div class="modal-footer-right"><button type="button" class="button" data-action="close-modal">Voltar</button><button class="button button-primary">Confirmar pagamento</button></div></div></form>`, "modal-small");
@@ -446,6 +452,11 @@
       if (!order) return;
       if (!["diagnosing", "awaiting_approval"].includes(order.status)) { toast("Orçamento indisponível", "Inicie a análise antes de enviar um orçamento.", "error"); return; }
       openQuote(order); return;
+    }
+    if (action === "open-diagnosis") {
+      const order = orderById(id);
+      if (!order || order.status !== "diagnosing") { toast("Diagnóstico indisponível", "Inicie a análise da ordem antes de registrar o diagnóstico.", "error"); return; }
+      openDiagnosis(order); return;
     }
     if (action === "open-payment") { const order = orderById(id); if (order && ["repairing", "ready"].includes(order.status) && order.quote.amount && order.payment.status !== "paid") openPayment(order); return; }
     if (action === "cancel-order") {
@@ -545,12 +556,25 @@
       const updatedCustomer = { ...customer, name: Core.normalizeText(values.name), phone, email: Core.normalizeText(values.email) };
       if (!persistChange(() => { Object.assign(customer, updatedCustomer); })) return; openCustomerDetail(customer.id); render(); toast("Contato atualizado", customer.name); return;
     }
+    if (form.id === "diagnosis-form") {
+      const order = orderById(form.dataset.id);
+      if (!order) return;
+      const result = Core.recordDiagnosis(order, values.diagnosis);
+      if (!result.ok) { toast("Não foi possível registrar", result.error, "error"); return; }
+      if (!saveOrderMutation(result.order)) return;
+      openOrderDetail(order.id); render(); toast("Diagnóstico salvo", `${order.code} foi atualizado.`); return;
+    }
     if (form.id === "quote-form") {
       const order = orderById(form.dataset.id);
       if (!order) return;
       const amount = Number(values.amount);
       if (!Number.isFinite(amount) || amount <= 0) { toast("Valor inválido", "Informe um valor maior que zero.", "error"); return; }
-      const updated = { ...order, quote: { amount, status: "sent" }, observations: Core.normalizeText(values.note), updatedAt: new Date().toISOString(), timeline: [...order.timeline, { at: new Date().toISOString(), title: "Orçamento enviado", detail: `Valor de ${currency(amount)} encaminhado para aprovação.` }] };
+      const selectedService = data.services.find((service) => service.id === values.serviceId);
+      const quote = { amount, status: "sent" };
+      if (selectedService) Object.assign(quote, { serviceId: selectedService.id, serviceName: selectedService.name });
+      else if (values.serviceId === undefined && order.quote.serviceName) Object.assign(quote, { serviceId: order.quote.serviceId, serviceName: order.quote.serviceName });
+      const servicePrefix = quote.serviceName ? `${quote.serviceName} · ` : "";
+      const updated = { ...order, quote, observations: Core.normalizeText(values.note), updatedAt: new Date().toISOString(), timeline: [...order.timeline, { at: new Date().toISOString(), title: "Orçamento enviado", detail: `${servicePrefix}valor de ${currency(amount)} encaminhado para aprovação.` }] };
       if (order.status === "diagnosing") updated.status = "awaiting_approval";
       if (!saveOrderMutation(updated)) return; openOrderDetail(updated.id); render(); toast("Orçamento enviado", "A ordem aguarda a aprovação do cliente."); return;
     }
@@ -595,6 +619,13 @@
   });
 
   document.addEventListener("change", async (event) => {
+    if (event.target.id === "quote-service-template") {
+      const service = data.services.find((item) => item.id === event.target.value);
+      if (!service) return;
+      document.getElementById("quote-amount").value = Number(service.price).toFixed(2);
+      document.getElementById("quote-note").value = Core.normalizeText(service.description);
+      return;
+    }
     if (event.target.id === "import-file") {
       const file = event.target.files?.[0];
       event.target.value = "";
@@ -645,9 +676,9 @@
   }
 
   function exportCsv() {
-    const lines = [["Ordem", "Cliente", "Telefone", "Equipamento", "Modelo", "Status", "Entrada", "Previsão", "Orçamento", "Pagamento"], ...data.orders.map((order) => {
+    const lines = [["Ordem", "Cliente", "Telefone", "Equipamento", "Modelo", "Serviço de referência", "Diagnóstico", "Status", "Entrada", "Previsão", "Orçamento", "Pagamento"], ...data.orders.map((order) => {
       const customer = customerById(order.customerId);
-      return [order.code, customer?.name || "", customer?.phone || "", `${order.device.brand} ${order.device.type}`, order.device.model, Core.STATUS[order.status]?.label || order.status, formatDate(order.createdAt, { day: "2-digit", month: "2-digit", year: "numeric" }), formatDate(order.dueAt, { day: "2-digit", month: "2-digit", year: "numeric" }), Number(order.quote.amount || 0).toFixed(2), order.payment.status === "paid" ? "Pago" : "Pendente"];
+      return [order.code, customer?.name || "", customer?.phone || "", `${order.device.brand} ${order.device.type}`, order.device.model, order.quote.serviceName || "", order.diagnosis || "", Core.STATUS[order.status]?.label || order.status, formatDate(order.createdAt, { day: "2-digit", month: "2-digit", year: "numeric" }), formatDate(order.dueAt, { day: "2-digit", month: "2-digit", year: "numeric" }), Number(order.quote.amount || 0).toFixed(2), order.payment.status === "paid" ? "Pago" : "Pendente"];
     })];
     const csv = "\uFEFF" + lines.map((line) => line.map((value) => {
       const safeValue = /^[\s]*[=+\-@]/.test(String(value)) ? `'${value}` : value;

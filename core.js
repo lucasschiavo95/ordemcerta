@@ -104,6 +104,23 @@
     return { ok: true, order: updated };
   }
 
+  function recordDiagnosis(order, diagnosis, now = new Date()) {
+    if (order.status !== "diagnosing") return { ok: false, error: "Registre o diagnóstico enquanto a ordem estiver em análise." };
+    const detail = normalizeText(diagnosis);
+    if (!detail) return { ok: false, error: "Descreva o diagnóstico técnico." };
+    const updated = {
+      ...order,
+      diagnosis: detail,
+      updatedAt: now.toISOString(),
+      timeline: [...(order.timeline || []), {
+        at: now.toISOString(),
+        title: order.diagnosis ? "Diagnóstico atualizado" : "Diagnóstico registrado",
+        detail,
+      }],
+    };
+    return { ok: true, order: updated };
+  }
+
   function approveQuote(order, now = new Date()) {
     if (order.status !== "awaiting_approval" || order.quote?.status !== "sent") return { ok: false, error: "Este orçamento ainda não está aguardando aprovação." };
     const updated = { ...order, quote: { ...order.quote, status: "approved" }, updatedAt: now.toISOString(), timeline: [...(order.timeline || []), { at: now.toISOString(), title: "Orçamento aprovado", detail: "Cliente aprovou o valor do serviço." }] };
@@ -176,6 +193,8 @@
       if (!STATUS[order.status]) return fail(`A ordem ${order.code} tem um status desconhecido.`);
       if (!order.device || !["type", "brand", "model"].every((key) => typeof order.device[key] === "string")) return fail(`A ordem ${order.code} está sem os dados do equipamento.`);
       if (!order.quote || !Number.isFinite(Number(order.quote.amount)) || Number(order.quote.amount) < 0) return fail(`A ordem ${order.code} tem um orçamento inválido.`);
+      if (order.quote.serviceId != null && typeof order.quote.serviceId !== "string") return fail(`A ordem ${order.code} tem uma referência de serviço inválida.`);
+      if (order.quote.serviceName != null && typeof order.quote.serviceName !== "string") return fail(`A ordem ${order.code} tem o nome de serviço inválido.`);
       if (!order.payment || !["pending", "paid"].includes(order.payment.status)) return fail(`A ordem ${order.code} tem um estado de pagamento inválido.`);
       if (order.timeline != null && !Array.isArray(order.timeline)) return fail(`A ordem ${order.code} tem um histórico inválido.`);
       if (order.attachments != null && (!Array.isArray(order.attachments) || order.attachments.some((file) => typeof file !== "string" || !file.startsWith("data:image/")))) return fail(`A ordem ${order.code} tem uma foto inválida.`);
@@ -202,5 +221,5 @@
     };
   }
 
-  return Object.freeze({ STATUS, NEXT, normalizeText, makeCode, createOrder, transitionOrder, approveQuote, markPaid, matchesQuery, getMetrics, safeId, validateSnapshot });
+  return Object.freeze({ STATUS, NEXT, normalizeText, makeCode, createOrder, transitionOrder, recordDiagnosis, approveQuote, markPaid, matchesQuery, getMetrics, safeId, validateSnapshot });
 });
