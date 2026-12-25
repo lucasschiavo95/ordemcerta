@@ -56,8 +56,10 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    HTML[public/index.html] --> UI[public/scripts/app.js: telas e interações]
+    HTML[public/index.html] --> UI[public/scripts/app.js: estado e interações]
     CSS[public/styles/app.css: visual responsivo] --> UI
+    UI --> VIEWS[public/scripts/views.js: renderização das telas]
+    UI --> DIALOGS[public/scripts/dialogs.js: formulários e modais]
     UI --> RULES[public/scripts/core.js: regras e validações]
     UI --> DATA[public/scripts/data.js: dados vazios e demonstração]
     UI <--> STORE[(localStorage)]
@@ -72,6 +74,8 @@ public/
     app.js
     core.js
     data.js
+    dialogs.js
+    views.js
   styles/
     app.css
 server.js
@@ -82,9 +86,11 @@ tests/
 
 - `public/index.html` — estrutura da aplicação e carregamento dos assets.
 - `public/styles/app.css` — componentes, estados e ajustes para telas menores.
-- `public/scripts/app.js` — renderização, navegação, formulários, modais e persistência.
+- `public/scripts/app.js` — estado da interface, navegação, formulários, modais e persistência.
 - `public/scripts/core.js` — criação de ordens, transições, orçamento, pagamento, busca e validação de cópias.
 - `public/scripts/data.js` — estado vazio para primeira visita e registros usados na demonstração.
+- `public/scripts/dialogs.js` — formulários e detalhes apresentados em modais.
+- `public/scripts/views.js` — montagem das telas a partir dos dados e do estado atual.
 - `server.js` — servidor HTTP local, servindo apenas os arquivos de `public/`.
 - `tests/unit/` — testes das regras de negócio.
 - `tests/flows/` — testes dos caminhos completos na interface.
