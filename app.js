@@ -87,13 +87,17 @@
     };
   };
 
+  let persistenceAvailable = true;
   function loadData() {
     try {
       const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      if (parsed && Array.isArray(parsed.orders) && Array.isArray(parsed.customers) && Array.isArray(parsed.services)) return parsed;
-    } catch (error) { console.warn("Dados locais inválidos; carregando demonstração.", error); }
+      const validated = Core.validateSnapshot(parsed);
+      if (validated.ok) return validated.data;
+      if (parsed) console.warn("Cópia local inválida; carregando demonstração.", validated.error);
+    } catch (error) { persistenceAvailable = false; console.warn("Dados locais indisponíveis; carregando demonstração.", error); }
     const data = seededData();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+    catch (error) { persistenceAvailable = false; console.warn("Armazenamento local indisponível.", error); }
     return data;
   }
 
@@ -104,8 +108,21 @@
   const toastStack = document.getElementById("toast-stack");
 
   function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); updateBadge(); return true; }
-    catch (error) { console.error("Não foi possível gravar os dados locais.", error); toast("Não foi possível salvar", "Libere espaço no navegador ou baixe uma cópia de segurança.", "error"); return false; }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); persistenceAvailable = true; updateBadge(); return true; }
+    catch (error) { persistenceAvailable = false; console.error("Não foi possível gravar os dados locais.", error); toast("Não foi possível salvar", "Libere espaço no navegador ou baixe uma cópia de segurança.", "error"); return false; }
+  }
+  function replaceData(snapshot) {
+    const restored = typeof snapshot === "string" ? JSON.parse(snapshot) : snapshot;
+    Object.keys(data).forEach((key) => delete data[key]);
+    Object.assign(data, restored);
+    updateBadge();
+  }
+  function persistChange(change) {
+    const previous = JSON.stringify(data);
+    change();
+    if (save()) return true;
+    replaceData(previous);
+    return false;
   }
   function esc(value) { return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }
   function currency(value) { return Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
@@ -158,8 +175,42 @@
     document.getElementById("global-search").value = "";
     document.querySelectorAll(".nav-item[data-view]").forEach((node) => node.classList.toggle("active", node.dataset.view === state.view));
     document.getElementById("crumb-current").textContent = viewNames[state.view];
-    document.getElementById("sidebar").classList.remove("open");
+    closeSidebar();
     render();
+  }
+
+  function updateNavigation() {
+    document.querySelectorAll(".nav-item[data-view]").forEach((node) => {
+      const active = node.dataset.view === state.view;
+      node.classList.toggle("active", active);
+      if (active) node.setAttribute("aria-current", "page");
+      else node.removeAttribute("aria-current");
+    });
+    document.getElementById("crumb-current").textContent = viewNames[state.view];
+  }
+  function closeSidebar() {
+    const sidebar = document.getElementById("sidebar");
+    const trigger = document.getElementById("mobile-menu");
+    const backdrop = document.getElementById("sidebar-backdrop");
+    sidebar.classList.remove("open");
+    trigger.setAttribute("aria-expanded", "false");
+    backdrop.classList.remove("visible");
+    backdrop.hidden = true;
+  }
+  function toggleSidebar() {
+    const sidebar = document.getElementById("sidebar");
+    const trigger = document.getElementById("mobile-menu");
+    const backdrop = document.getElementById("sidebar-backdrop");
+    const open = !sidebar.classList.contains("open");
+    sidebar.classList.toggle("open", open);
+    trigger.setAttribute("aria-expanded", String(open));
+    backdrop.hidden = !open;
+    backdrop.classList.toggle("visible", open);
+    if (open) sidebar.querySelector(".nav-item")?.focus();
+  }
+  function focusableWithin(container) {
+    return [...container.querySelectorAll("a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex='-1'])")]
+      .filter((node) => !node.hidden && node.getAttribute("aria-hidden") !== "true");
   }
 
   function pageHeading(title, subtitle, actions = "", eyebrow = "") {
@@ -170,24 +221,28 @@
     if (!orders.length) return `<tr><td colspan="5"><div class="empty-state"><div><span class="empty-icon">${icon("clipboard")}</span><h3>Nenhuma ordem por aqui</h3><p>Quando você receber um aparelho, a ordem aparece nesta lista.</p>${newOrderButton()}</div></div></td></tr>`;
     return orders.map((order) => {
       const customer = customerById(order.customerId);
-      return `<tr data-action="open-order" data-id="${esc(order.id)}"><td><button type="button" class="order-link order-code" data-action="open-order" data-id="${esc(order.id)}" aria-label="Abrir ordem ${esc(order.code)}">${esc(order.code)}</button><span class="cell-secondary">${formatDate(order.createdAt)}</span></td><td><span class="cell-primary">${esc(customer?.name || "Cliente removido")}</span><span class="cell-secondary">${esc(order.device.brand)} ${esc(order.device.model)}</span></td><td>${statusBadge(order.status)}</td><td class="money">${order.quote.amount ? currency(order.quote.amount) : "A definir"}</td><td><span class="cell-secondary">${timeAgo(order.updatedAt)}</span></td></tr>`;
+      return `<tr class="order-row"><td><button type="button" class="order-link order-code" data-action="open-order" data-id="${esc(order.id)}" aria-label="Abrir ordem ${esc(order.code)}">${esc(order.code)}</button><span class="cell-secondary">${formatDate(order.createdAt)}</span></td><td><span class="cell-primary">${esc(customer?.name || "Cliente removido")}</span><span class="cell-secondary">${esc(order.device.brand)} ${esc(order.device.model)}</span></td><td>${statusBadge(order.status)}</td><td class="money">${order.quote.amount ? currency(order.quote.amount) : "A definir"}</td><td><span class="cell-secondary">${timeAgo(order.updatedAt)}</span></td></tr>`;
     }).join("");
   }
 
   function renderHome() {
     const metrics = Core.getMetrics(data.orders);
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
+    const greetingIcon = hour < 12 ? "☀" : hour < 18 ? "🌤" : "🌙";
+    const receivedCount = data.orders.filter((item) => item.status === "received").length;
     const latest = [...data.orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5);
     const attention = metrics.attention.filter((order) => order.status !== "canceled").sort((a, b) => {
       const rank = { awaiting_approval: 0, ready: 1 };
       return (rank[a.status] ?? 2) - (rank[b.status] ?? 2);
     }).slice(0, 4);
     const actions = `<button class="button" data-action="export-csv"><span class="button-icon">${icon("download")}</span>Exportar</button>${newOrderButton()}`;
-    return `${pageHeading("Bom dia, Rafael ☀", "Aqui está o resumo da sua assistência técnica hoje.", actions, "UM BOM DIA PARA COMEÇAR")}
+    return `${pageHeading(`${greeting}, ${esc(data.shop.owner || "pessoal")} ${greetingIcon}`, "Aqui está o resumo da sua assistência técnica hoje.", actions, "RESUMO DA OFICINA")}
       <section class="metric-grid" aria-label="Resumo da oficina">
-        <article class="metric-card"><div class="metric-top"><span>Ordens em andamento</span><span class="metric-icon">${icon("clipboard")}</span></div><div class="metric-value">${metrics.activeCount}<span class="metric-note">ordens</span></div><div class="metric-foot"><span class="up">${data.orders.filter((item) => item.status === "received").length} novas</span> aguardando análise</div></article>
-        <article class="metric-card"><div class="metric-top"><span>Aguardando cliente</span><span class="metric-icon orange">${icon("clock")}</span></div><div class="metric-value">${metrics.pendingQuoteCount}<span class="metric-note">orçamentos</span></div><div class="metric-foot">Precisam de aprovação para seguir</div></article>
+        <article class="metric-card"><div class="metric-top"><span>Ordens em andamento</span><span class="metric-icon">${icon("clipboard")}</span></div><div class="metric-value">${metrics.activeCount}<span class="metric-note">${metrics.activeCount === 1 ? "ordem" : "ordens"}</span></div><div class="metric-foot"><span class="up">${receivedCount} ${receivedCount === 1 ? "nova" : "novas"}</span> aguardando análise</div></article>
+        <article class="metric-card"><div class="metric-top"><span>Aguardando cliente</span><span class="metric-icon orange">${icon("clock")}</span></div><div class="metric-value">${metrics.pendingQuoteCount}<span class="metric-note">${metrics.pendingQuoteCount === 1 ? "orçamento" : "orçamentos"}</span></div><div class="metric-foot">${metrics.pendingQuoteCount === 1 ? "Precisa" : "Precisam"} de aprovação para seguir</div></article>
         <article class="metric-card"><div class="metric-top"><span>Faturamento recebido</span><span class="metric-icon blue">${icon("money")}</span></div><div class="metric-value">${currency(metrics.revenue)}<span class="metric-note">no mês</span></div><div class="metric-foot">${metrics.paidCount} pagamentos confirmados</div></article>
-        <article class="metric-card"><div class="metric-top"><span>Prontos para retirada</span><span class="metric-icon purple">${icon("box")}</span></div><div class="metric-value">${metrics.readyCount}<span class="metric-note">aparelhos</span></div><div class="metric-foot">Avise o cliente para retirar</div></article>
+        <article class="metric-card"><div class="metric-top"><span>Prontos para retirada</span><span class="metric-icon purple">${icon("box")}</span></div><div class="metric-value">${metrics.readyCount}<span class="metric-note">${metrics.readyCount === 1 ? "aparelho" : "aparelhos"}</span></div><div class="metric-foot">${metrics.readyCount === 1 ? "Avise o cliente para retirar" : "Avise os clientes para retirar"}</div></article>
       </section>
       <div class="dashboard-grid"><section class="panel"><div class="panel-header"><div><h2>Ordens recentes</h2><p>Acompanhe o que está acontecendo na oficina.</p></div><button class="text-link" data-view="orders">Ver todas <span>→</span></button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Ordem</th><th>Cliente / equipamento</th><th>Status</th><th>Orçamento</th><th>Atualizada</th></tr></thead><tbody>${miniOrderRows(latest)}</tbody></table></div></section>
         <section class="panel"><div class="panel-header"><div><h2>Precisa de atenção</h2><p>Pequenos próximos passos, oficina em dia.</p></div><span class="metric-icon orange">${icon("spark")}</span></div><div class="attention-list">${attention.length ? attention.map((order) => { const customer = customerById(order.customerId); const quote = order.status === "awaiting_approval"; return `<button class="attention-item" data-action="open-order" data-id="${esc(order.id)}"><span class="attention-symbol ${quote ? "" : "green"}">${quote ? "↗" : "✓"}</span><span class="attention-copy"><strong>${quote ? "Aguardando aprovação" : "Aparelho pronto"}</strong><span>${esc(customer?.name || "Cliente")} · ${esc(order.code)}</span></span><span class="attention-arrow">›</span></button>`; }).join("") : `<div class="empty-state"><div><span class="empty-icon">${icon("check")}</span><h3>Tudo em dia</h3><p>Nenhum orçamento ou equipamento precisa da sua atenção agora.</p></div></div>`}</div></section></div>
@@ -196,11 +251,11 @@
 
   function renderOrders() {
     const orders = visibleOrders();
-    const filters = ["all", "received", "diagnosing", "awaiting_approval", "repairing", "ready", "delivered"];
-    const labels = { all: "Todas", received: "Recebidas", diagnosing: "Em análise", awaiting_approval: "Aguardando cliente", repairing: "Em reparo", ready: "Prontas", delivered: "Entregues" };
+    const filters = ["all", "received", "diagnosing", "awaiting_approval", "repairing", "ready", "delivered", "canceled"];
+    const labels = { all: "Todas", received: "Recebidas", diagnosing: "Em análise", awaiting_approval: "Aguardando cliente", repairing: "Em reparo", ready: "Prontas", delivered: "Entregues", canceled: "Canceladas" };
     return `${pageHeading("Ordens de serviço", "Do balcão à entrega: tudo que acontece com cada aparelho.", newOrderButton())}
       <div class="toolbar"><div class="filter-group">${filters.map((filter) => `<button class="filter-chip ${state.filter === filter ? "active" : ""}" data-filter="${filter}" aria-pressed="${state.filter === filter}">${labels[filter]}</button>`).join("")}</div><div class="toolbar-right"><label class="inline-search">${icon("search")}<input id="orders-search" type="search" placeholder="Buscar ordens..." value="${esc(state.query)}" aria-label="Buscar ordens" /></label><button class="button small" data-action="export-csv">${icon("download")} Exportar</button></div></div>
-      <section class="panel table-panel"><div class="table-wrap"><table class="data-table"><thead><tr><th>Ordem</th><th>Cliente</th><th>Equipamento</th><th>Entrada</th><th>Status</th><th>Previsão</th><th>Valor</th></tr></thead><tbody>${orders.length ? orders.map((order) => { const customer = customerById(order.customerId); return `<tr data-action="open-order" data-id="${esc(order.id)}"><td><button type="button" class="order-link order-code" data-action="open-order" data-id="${esc(order.id)}" aria-label="Abrir ordem ${esc(order.code)}">${esc(order.code)}</button></td><td><span class="cell-primary">${esc(customer?.name || "Cliente removido")}</span><span class="cell-secondary">${esc(customer?.phone || "")}</span></td><td><span class="cell-primary">${esc(order.device.brand)} ${esc(order.device.model)}</span><span class="cell-secondary">${esc(order.device.type)}</span></td><td>${formatDate(order.createdAt)}</td><td>${statusBadge(order.status)}</td><td>${formatDate(order.dueAt)}</td><td class="money">${order.quote.amount ? currency(order.quote.amount) : "—"}</td></tr>`; }).join("") : `<tr><td colspan="7"><div class="empty-state"><div><span class="empty-icon">${icon("search")}</span><h3>Nenhuma ordem encontrada</h3><p>Tente outro termo ou mude o filtro selecionado.</p><button class="button" data-action="clear-search">Limpar busca</button></div></div></td></tr>`}</tbody></table></div><div class="table-footer"><span>Mostrando ${orders.length} de ${data.orders.length} ordens</span><span class="pagination"><button class="page-btn" disabled aria-label="Página anterior">‹</button><button class="page-btn active">1</button><button class="page-btn" disabled aria-label="Próxima página">›</button></span></div></section>`;
+      <section class="panel table-panel"><div class="table-wrap" tabindex="0" aria-label="Tabela de ordens; deslize horizontalmente para ver todas as colunas"><table class="data-table"><thead><tr><th>Ordem</th><th>Cliente</th><th>Equipamento</th><th>Entrada</th><th>Status</th><th>Previsão</th><th>Valor</th></tr></thead><tbody>${orders.length ? orders.map((order) => { const customer = customerById(order.customerId); return `<tr class="order-row"><td><button type="button" class="order-link order-code" data-action="open-order" data-id="${esc(order.id)}" aria-label="Abrir ordem ${esc(order.code)}">${esc(order.code)}</button></td><td><span class="cell-primary">${esc(customer?.name || "Cliente removido")}</span><span class="cell-secondary">${esc(customer?.phone || "")}</span></td><td><span class="cell-primary">${esc(order.device.brand)} ${esc(order.device.model)}</span><span class="cell-secondary">${esc(order.device.type)}</span></td><td>${formatDate(order.createdAt)}</td><td>${statusBadge(order.status)}</td><td>${formatDate(order.dueAt)}</td><td class="money">${order.quote.amount ? currency(order.quote.amount) : "—"}</td></tr>`; }).join("") : `<tr><td colspan="7"><div class="empty-state"><div><span class="empty-icon">${icon("search")}</span><h3>Nenhuma ordem encontrada</h3><p>Tente outro termo ou mude o filtro selecionado.</p><button class="button" data-action="clear-search">Limpar busca e filtros</button></div></div></td></tr>`}</tbody></table></div><div class="table-footer"><span role="status" aria-live="polite">Mostrando ${orders.length} de ${data.orders.length} ordens</span></div></section>`;
   }
 
   function renderCustomers() {
@@ -208,7 +263,8 @@
     const customers = [...data.customers].filter((customer) => `${customer.name} ${customer.phone} ${customer.email}`.toLocaleLowerCase("pt-BR").includes(q)).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
     return `${pageHeading("Clientes", "Um histórico organizado ajuda a atender melhor e com mais confiança.", `<button class="button" data-action="export-csv">${icon("download")} Exportar</button><button class="button button-primary" data-action="new-customer"><span class="button-icon">${icon("plus")}</span>Novo cliente</button>`)}
       <div class="toolbar"><span class="page-subtitle">${data.customers.length} clientes cadastrados</span><div class="toolbar-right"><label class="inline-search">${icon("search")}<input id="customers-search" type="search" placeholder="Buscar nome, telefone..." value="${esc(state.query)}" aria-label="Buscar clientes" /></label></div></div>
-      ${customers.length ? `<section class="customer-grid">${customers.map((customer) => { const orders = data.orders.filter((order) => order.customerId === customer.id); const active = orders.filter((order) => !["delivered", "canceled"].includes(order.status)).length; return `<article class="customer-card" data-action="customer-detail" data-id="${esc(customer.id)}"><div class="customer-card-top"><span class="customer-avatar">${esc(initials(customer.name))}</span><span><h3>${esc(customer.name)}</h3><span class="email">${esc(customer.email || "Sem e-mail cadastrado")}</span></span></div><div class="customer-phone">${icon("phone")}${esc(customer.phone)}</div><div class="customer-details"><span><strong>${orders.length}</strong> ordens no histórico</span><span><strong>${active}</strong> em aberto</span></div></article>`; }).join("")}</section>` : `<section class="panel"><div class="empty-state"><div><span class="empty-icon">${icon("users")}</span><h3>Nenhum cliente encontrado</h3><p>Cadastre um cliente ou experimente outra busca.</p><button class="button button-primary" data-action="new-customer">Adicionar cliente</button></div></div></section>`}`;
+      <p class="search-summary" role="status" aria-live="polite">${customers.length} ${customers.length === 1 ? "cliente encontrado" : "clientes encontrados"}</p>
+      ${customers.length ? `<section class="customer-grid">${customers.map((customer) => { const orders = data.orders.filter((order) => order.customerId === customer.id); const active = orders.filter((order) => !["delivered", "canceled"].includes(order.status)).length; return `<button type="button" class="customer-card" data-action="customer-detail" data-id="${esc(customer.id)}"><span class="customer-card-top"><span class="customer-avatar">${esc(initials(customer.name))}</span><span><strong class="customer-name">${esc(customer.name)}</strong><span class="email">${esc(customer.email || "Sem e-mail cadastrado")}</span></span></span><span class="customer-phone">${icon("phone")}${esc(customer.phone)}</span><span class="customer-details"><span><strong>${orders.length}</strong> ordens no histórico</span><span><strong>${active}</strong> em aberto</span></span></button>`; }).join("")}</section>` : `<section class="panel"><div class="empty-state"><div><span class="empty-icon">${icon("users")}</span><h3>Nenhum cliente encontrado</h3><p>Cadastre um cliente ou experimente outra busca.</p><button class="button button-primary" data-action="new-customer">Adicionar cliente</button></div></div></section>`}`;
   }
 
   function renderCatalog() {
@@ -221,8 +277,8 @@
     const totals = Object.keys(Core.STATUS).map((status) => ({ status, count: data.orders.filter((order) => order.status === status).length })).filter((item) => item.count).sort((a, b) => b.count - a.count);
     const total = data.orders.length || 1;
     const metrics = Core.getMetrics(data.orders);
-    const paid = data.orders.filter((order) => order.payment.status === "paid").reduce((sum, order) => sum + order.quote.amount, 0);
-    const pending = data.orders.filter((order) => order.payment.status !== "paid" && order.status !== "canceled").reduce((sum, order) => sum + order.quote.amount, 0);
+    const paid = data.orders.filter((order) => order.payment.status === "paid" && order.status !== "canceled").reduce((sum, order) => sum + order.quote.amount, 0);
+    const pending = data.orders.filter((order) => order.payment.status !== "paid" && order.quote.status === "approved" && order.status !== "canceled").reduce((sum, order) => sum + order.quote.amount, 0);
     const delivered = data.orders.filter((order) => order.status === "delivered").length;
     const completion = data.orders.length ? Math.round(delivered / data.orders.length * 100) : 0;
     return `${pageHeading("Relatórios", "Uma leitura rápida para entender a rotina da oficina.", `<button class="button" data-action="export-csv">${icon("download")} Exportar dados</button>`)}
@@ -239,11 +295,11 @@
     const stageNames = ["Recebido", "Em análise", "Em reparo", "Pronto", "Entregue"];
     const index = portalStatusIndex(order.status);
     const safePhone = String(customer?.phone || "").replace(/\D/g, "");
-    return `<div class="portal-order"><div class="portal-order-head"><div><h3>${esc(order.device.brand)} ${esc(order.device.model)}</h3><p>Ordem ${esc(order.code)} · ${esc(customer?.name || "Cliente")}</p></div>${statusBadge(order.status)}</div>${order.status === "canceled" ? `<p style="margin:14px 0 0;color:#af6151">Esta ordem foi cancelada. Fale com a oficina se precisar de ajuda.</p>` : `<div class="portal-progress">${stageNames.map((_, step) => `<span class="portal-step ${step <= index ? "done" : ""}"></span>`).join("")}</div><div class="portal-progress-labels">${stageNames.map((name, step) => `<span style="color:${step === index ? "#35765c" : ""}">${name}</span>`).join("")}</div>`}${order.quote.amount ? `<div class="portal-quote"><div><strong>Orçamento ${order.quote.status === "approved" ? "aprovado" : "do serviço"}</strong><span>${order.quote.status === "sent" ? "Aguardando sua aprovação pela oficina." : "Valor informado pela assistência técnica."}</span></div><strong>${currency(order.quote.amount)}</strong></div>` : ""}<p style="margin:12px 0 0;color:#9aa39e;font-size:9px">Última atualização: ${formatDateTime(order.updatedAt)} · Para sua segurança, telefone final ${safePhone.slice(-4) || "—"}</p></div>`;
+    return `<div class="portal-order"><div class="portal-order-head"><div><h3>${esc(order.device.brand)} ${esc(order.device.model)}</h3><p>Ordem ${esc(order.code)} · ${esc(customer?.name || "Cliente")}</p></div>${statusBadge(order.status)}</div>${order.status === "canceled" ? `<p style="margin:14px 0 0;color:#af6151">Esta ordem foi cancelada. Fale com a oficina se precisar de ajuda.</p>` : `<div class="portal-progress" role="progressbar" aria-label="Progresso do reparo" aria-valuemin="0" aria-valuemax="4" aria-valuenow="${index}" aria-valuetext="${esc(stageNames[index])}">${stageNames.map((_, step) => `<span class="portal-step ${step <= index ? "done" : ""}"></span>`).join("")}</div><div class="portal-progress-labels">${stageNames.map((name, step) => `<span style="color:${step === index ? "#35765c" : ""}">${name}</span>`).join("")}</div>`}${order.quote.amount ? `<div class="portal-quote"><div><strong>Orçamento ${order.quote.status === "approved" ? "aprovado" : "do serviço"}</strong><span>${order.quote.status === "sent" ? "Aguardando sua aprovação." : "Valor informado pela assistência técnica."}</span></div><strong>${currency(order.quote.amount)}</strong></div>` : ""}<p class="portal-meta">Última atualização: ${formatDateTime(order.updatedAt)} · Para sua segurança, telefone final ${safePhone.slice(-4) || "—"}</p></div>`;
   }
   function renderPortal() {
     return `${pageHeading("Consulta de reparo", "Acompanhe uma ordem usando o código recebido na oficina.", "", "PORTAL DO CLIENTE")}
-      <section class="portal-card"><div class="portal-brand"><svg viewBox="0 0 40 40"><path d="M20 3.5 33.5 9v9.8c0 8.5-5.7 14.5-13.5 18-7.8-3.5-13.5-9.5-13.5-18V9L20 3.5Z" fill="currentColor"/><path d="m12.8 20.2 4.7 4.5 9.8-10" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>ordemcerta</div><h2>Seu aparelho, sem mistério.</h2><p>Digite o código da ordem e os últimos quatro dígitos do telefone informado na assistência.</p><form id="portal-form" class="portal-form"><div class="form-field"><label for="portal-code">Código da ordem</label><input id="portal-code" name="code" required placeholder="Ex.: OC-26-1048" autocomplete="off" /></div><div class="form-field"><label for="portal-phone">Final do telefone</label><input id="portal-phone" name="phone" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Ex.: 1160" /></div><button class="button button-primary">Consultar ordem ${icon("arrow")}</button></form><div class="portal-result" id="portal-result">${state.portalOrder ? renderPortalResult(state.portalOrder) : ""}</div><p style="margin:16px 0 0;font-size:9px">Dúvida? Entre em contato com ${esc(data.shop.name)} pelo telefone ${esc(data.shop.phone)}.</p></section>`;
+      <section class="portal-card"><div class="portal-brand"><svg viewBox="0 0 40 40"><path d="M20 3.5 33.5 9v9.8c0 8.5-5.7 14.5-13.5 18-7.8-3.5-13.5-9.5-13.5-18V9L20 3.5Z" fill="currentColor"/><path d="m12.8 20.2 4.7 4.5 9.8-10" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>ordemcerta</div><h2>Seu aparelho, sem mistério.</h2><p>Digite o código da ordem e os últimos quatro dígitos do telefone informado na assistência.</p><form id="portal-form" class="portal-form"><div class="form-field"><label for="portal-code">Código da ordem</label><input id="portal-code" name="code" required placeholder="Ex.: OC-26-1048" autocomplete="off" autocapitalize="characters" /></div><div class="form-field"><label for="portal-phone">Final do telefone</label><input id="portal-phone" name="phone" required inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Ex.: 1160" /></div><button class="button button-primary">Consultar ordem ${icon("arrow")}</button></form><div class="portal-result" id="portal-result" aria-live="polite">${state.portalOrder ? renderPortalResult(state.portalOrder) : ""}</div><p class="portal-contact-note">Dúvida? Entre em contato com ${esc(data.shop.name)} pelo telefone ${esc(data.shop.phone)}.</p></section>`;
   }
 
   function renderSettings() {
@@ -254,18 +310,25 @@
   function render() {
     const renderers = { home: renderHome, orders: renderOrders, customers: renderCustomers, catalog: renderCatalog, reports: renderReports, portal: renderPortal, settings: renderSettings };
     viewContainer.innerHTML = (renderers[state.view] || renderHome)();
-    document.getElementById("crumb-current").textContent = viewNames[state.view];
-    document.querySelectorAll(".nav-item[data-view]").forEach((node) => node.classList.toggle("active", node.dataset.view === state.view));
+    updateNavigation();
     updateBadge();
   }
 
   function showModal(content, size = "") {
+    if (!modalRoot.innerHTML) state.returnFocus = document.activeElement;
     modalRoot.innerHTML = `<div class="modal-backdrop" data-action="backdrop"><section class="modal ${size}" role="dialog" aria-modal="true" aria-labelledby="dialog-title">${content}</section></div>`;
     document.body.style.overflow = "hidden";
     const focusable = modalRoot.querySelector("input:not([type=hidden]),select,textarea,button");
     if (focusable) setTimeout(() => focusable.focus(), 25);
   }
-  function closeModal() { modalRoot.innerHTML = ""; document.body.style.overflow = ""; state.activeOrderId = null; }
+  function closeModal() {
+    modalRoot.innerHTML = "";
+    document.body.style.overflow = "";
+    state.activeOrderId = null;
+    const target = state.returnFocus;
+    state.returnFocus = null;
+    if (target && target.isConnected !== false) target.focus();
+  }
   function toast(title, message = "", type = "success") {
     const node = document.createElement("div");
     node.className = `toast ${type === "error" ? "error" : ""}`;
@@ -292,8 +355,8 @@
     }
     if (order.status === "awaiting_approval") buttons.push(`<button class="button button-primary small" data-action="approve-quote" data-id="${esc(order.id)}">Aprovar orçamento</button>`);
     if (order.status === "repairing") buttons.push(`<button class="button button-primary small" data-action="transition" data-id="${esc(order.id)}" data-next="ready">Marcar pronto</button>`);
-    if (order.status === "ready") buttons.push(`<button class="button button-primary small" data-action="transition" data-id="${esc(order.id)}" data-next="delivered">Marcar entregue</button>`);
-    if (order.quote.amount && order.payment.status !== "paid" && order.status !== "canceled") buttons.push(`<button class="button small" data-action="open-payment" data-id="${esc(order.id)}">Registrar pagamento</button>`);
+    if (order.status === "ready" && (!order.quote.amount || order.payment.status === "paid")) buttons.push(`<button class="button button-primary small" data-action="transition" data-id="${esc(order.id)}" data-next="delivered">Marcar entregue</button>`);
+    if (order.quote.amount && order.payment.status !== "paid" && ["repairing", "ready"].includes(order.status)) buttons.push(`<button class="button small" data-action="open-payment" data-id="${esc(order.id)}">Registrar pagamento</button>`);
     if (["received", "diagnosing", "awaiting_approval", "repairing"].includes(order.status)) buttons.push(`<button class="button button-danger small" data-action="cancel-order" data-id="${esc(order.id)}">Cancelar</button>`);
     return buttons.join("");
   }
@@ -309,7 +372,7 @@
     state.activeOrderId = id;
     state.detailTab = tab;
     const customer = customerById(order.customerId) || { name: "Cliente", phone: "", email: "" };
-    const content = state.detailTab === "history" ? `<div class="detail-card" style="margin-top:14px"><h3>Histórico da ordem</h3>${orderTimeline(order)}<form class="note-form" id="note-form"><input name="note" placeholder="Adicionar uma observação interna..." aria-label="Adicionar observação" required /><button class="button button-primary small">Adicionar</button></form></div>` : `<div class="detail-grid"><div><section class="detail-card"><h3>Equipamento e relato</h3><div class="detail-info"><div><span>Equipamento</span><strong>${esc(order.device.type)}</strong></div><div><span>Marca e modelo</span><strong>${esc(order.device.brand)} ${esc(order.device.model)}</strong></div><div><span>Número de série</span><strong>${esc(order.device.serial || "Não informado")}</strong></div><div><span>Técnico responsável</span><strong>${esc(order.assignedTo || "Rafael Mendes")}</strong></div></div><div style="height:12px"></div><span style="display:block;margin-bottom:4px;color:#a0aaa4;font-size:8px">RELATO DO CLIENTE</span><div class="issue-copy">${esc(order.issue)}</div>${order.diagnosis ? `<div style="height:12px"></div><span style="display:block;margin-bottom:4px;color:#a0aaa4;font-size:8px">DIAGNÓSTICO TÉCNICO</span><div class="issue-copy">${esc(order.diagnosis)}</div>` : ""}<div class="photo-box">${order.attachments?.[0] ? `<img class="photo-thumb" src="${order.attachments[0]}" alt="Foto do equipamento na entrada" /><span>Foto de entrada anexada</span>` : `<span>${icon("image")} Nenhuma foto anexada</span>`}<label class="button small" style="cursor:pointer">${icon("plus")} Adicionar foto<input type="file" accept="image/*" data-action="add-photo" data-id="${esc(order.id)}" hidden /></label></div></section><section class="detail-card" style="margin-top:12px"><h3>Orçamento e pagamento</h3><div class="quote-summary"><div><strong>${order.quote.amount ? currency(order.quote.amount) : "A definir"}</strong><span>${order.quote.status === "sent" ? "Aguardando aprovação do cliente" : order.quote.status === "approved" ? "Orçamento aprovado" : order.quote.status === "declined" ? "Orçamento recusado" : "Estimativa de serviço"}</span></div>${order.payment.status === "paid" ? `<span class="status green">Pago · ${esc(order.payment.method || "")}</span>` : `<span class="status amber">Pendente</span>`}</div>${order.quote.amount && order.quote.status === "sent" ? `<div style="margin-top:10px"><button class="button button-primary small" data-action="approve-quote" data-id="${esc(order.id)}">Confirmar aprovação</button></div>` : ""}${order.quote.amount ? `<div style="margin-top:10px"><button class="text-link" data-action="open-quote" data-id="${esc(order.id)}">Editar orçamento</button></div>` : ""}</section></div><div><section class="detail-card"><h3>Cliente</h3><div class="customer-card-top" style="gap:8px;margin-bottom:12px"><span class="customer-avatar" style="width:30px;height:30px;flex-basis:30px">${esc(initials(customer.name))}</span><span><strong style="display:block;color:#46534c;font-size:10px">${esc(customer.name)}</strong><span style="display:block;color:#97a19a;font-size:8px">${esc(customer.phone)}</span></span></div><ul class="customer-detail-list"><li><span>E-mail</span><strong>${esc(customer.email || "Não informado")}</strong></li><li><span>Previsão</span><strong>${formatDate(order.dueAt, { day: "2-digit", month: "long", year: "numeric" })}</strong></li><li><span>Entrada</span><strong>${formatDateTime(order.createdAt)}</strong></li></ul></section><section class="detail-card" style="margin-top:12px"><h3>Histórico recente</h3>${orderTimeline(order)}<button class="text-link" style="margin-top:12px" data-action="detail-tab" data-tab="history">Ver histórico completo →</button></section></div></div>`;
+    const content = state.detailTab === "history" ? `<div class="detail-card" style="margin-top:14px"><h3>Histórico da ordem</h3>${orderTimeline(order)}<form class="note-form" id="note-form"><input name="note" placeholder="Adicionar uma observação interna..." aria-label="Adicionar observação" required /><button class="button button-primary small">Adicionar</button></form></div>` : `<div class="detail-grid"><div><section class="detail-card"><h3>Equipamento e relato</h3><div class="detail-info"><div><span>Equipamento</span><strong>${esc(order.device.type)}</strong></div><div><span>Marca e modelo</span><strong>${esc(order.device.brand)} ${esc(order.device.model)}</strong></div><div><span>Número de série</span><strong>${esc(order.device.serial || "Não informado")}</strong></div><div><span>Técnico responsável</span><strong>${esc(order.assignedTo || "Rafael Mendes")}</strong></div></div><div style="height:12px"></div><span class="detail-label">RELATO DO CLIENTE</span><div class="issue-copy">${esc(order.issue)}</div>${order.diagnosis ? `<div style="height:12px"></div><span class="detail-label">DIAGNÓSTICO TÉCNICO</span><div class="issue-copy">${esc(order.diagnosis)}</div>` : ""}<div class="photo-box">${order.attachments?.[0] ? `<img class="photo-thumb" src="${order.attachments[0]}" alt="Foto do equipamento na entrada" /><span>Foto de entrada anexada</span>` : `<span>${icon("image")} Nenhuma foto anexada</span>`}<label class="button small" style="cursor:pointer">${icon("plus")} Adicionar foto<input type="file" accept="image/*" data-action="add-photo" data-id="${esc(order.id)}" hidden /></label></div></section><section class="detail-card" style="margin-top:12px"><h3>Orçamento e pagamento</h3><div class="quote-summary"><div><strong>${order.quote.amount ? currency(order.quote.amount) : "A definir"}</strong><span>${order.quote.status === "sent" ? "Aguardando aprovação do cliente" : order.quote.status === "approved" ? "Orçamento aprovado" : order.quote.status === "declined" ? "Orçamento recusado" : "Estimativa de serviço"}</span></div>${order.payment.status === "paid" ? `<span class="status green">Pago · ${esc(order.payment.method || "")}</span>` : order.quote.amount ? `<span class="status amber">Pendente</span>` : `<span class="status slate">Sem orçamento</span>`}</div>${order.quote.amount && order.quote.status === "sent" ? `<div style="margin-top:10px"><button class="button button-primary small" data-action="approve-quote" data-id="${esc(order.id)}">Confirmar aprovação</button></div>` : ""}${order.quote.amount && ["diagnosing", "awaiting_approval"].includes(order.status) && order.quote.status !== "approved" ? `<div style="margin-top:10px"><button class="text-link" data-action="open-quote" data-id="${esc(order.id)}">Editar orçamento</button></div>` : ""}</section></div><div><section class="detail-card"><h3>Cliente</h3><div class="customer-card-top" style="gap:8px;margin-bottom:12px"><span class="customer-avatar" style="width:30px;height:30px;flex-basis:30px">${esc(initials(customer.name))}</span><span><strong class="detail-customer-name">${esc(customer.name)}</strong><span class="detail-customer-phone">${esc(customer.phone)}</span></span></div><ul class="customer-detail-list"><li><span>E-mail</span><strong>${esc(customer.email || "Não informado")}</strong></li><li><span>Previsão</span><strong>${formatDate(order.dueAt, { day: "2-digit", month: "long", year: "numeric" })}</strong></li><li><span>Entrada</span><strong>${formatDateTime(order.createdAt)}</strong></li></ul></section><section class="detail-card" style="margin-top:12px"><h3>Histórico recente</h3>${orderTimeline(order)}<button class="text-link" style="margin-top:12px" data-action="detail-tab" data-tab="history">Ver histórico completo →</button></section></div></div>`;
     showModal(`<div class="modal-header" style="display:block"><div class="detail-header"><div><div class="detail-code">${esc(order.code)} · ABERTA ${formatDate(order.createdAt).toLocaleUpperCase("pt-BR")}</div><h2 id="dialog-title">${esc(customer.name)} <span style="color:#a0aaa4;font-weight:500">/</span> ${esc(order.device.brand)} ${esc(order.device.model)}</h2><div class="detail-subtitle">${esc(order.device.type)} · ${esc(order.device.serial || "Sem número de série")} · atualizado ${timeAgo(order.updatedAt)}</div></div><div class="detail-actions">${orderActionButtons(order)}<button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div></div><div class="detail-tabs"><button class="detail-tab ${state.detailTab === "overview" ? "active" : ""}" data-action="detail-tab" data-tab="overview">Visão geral</button><button class="detail-tab ${state.detailTab === "history" ? "active" : ""}" data-action="detail-tab" data-tab="history">Linha do tempo</button><button class="detail-tab" data-action="customer-detail" data-id="${esc(customer.id)}">Cliente</button></div></div><div class="modal-body">${content}</div>`, "modal-wide");
   }
 
@@ -325,7 +388,7 @@
     const customer = customerById(id);
     if (!customer) return;
     const orders = data.orders.filter((order) => order.customerId === id).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-    showModal(`<div class="modal-header"><div><h2 id="dialog-title">${esc(customer.name)}</h2><p>Histórico e contato do cliente</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><div class="modal-body"><div class="customer-card-top" style="margin-bottom:18px"><span class="customer-avatar">${esc(initials(customer.name))}</span><span><strong style="display:block;font-size:11px">${esc(customer.phone)}</strong><span style="display:block;margin-top:3px;color:#98a29d;font-size:9px">${esc(customer.email || "E-mail não informado")}</span></span></div><div class="panel" style="overflow:hidden"><div class="panel-header"><div><h2>Ordens do cliente</h2><p>${orders.length} registros</p></div><button class="button button-primary small" data-action="new-order-for-customer" data-id="${esc(customer.id)}">${icon("plus")} Nova ordem</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Ordem</th><th>Equipamento</th><th>Status</th></tr></thead><tbody>${orders.length ? orders.map((order) => `<tr class="clickable-row" data-action="open-order" data-id="${esc(order.id)}"><td><button type="button" class="order-link order-code" data-action="open-order" data-id="${esc(order.id)}" aria-label="Abrir ordem ${esc(order.code)}">${esc(order.code)}</button><span class="cell-secondary">${formatDate(order.createdAt)}</span></td><td><span class="cell-primary">${esc(order.device.brand)} ${esc(order.device.model)}</span></td><td>${statusBadge(order.status)}</td></tr>`).join("") : `<tr><td colspan="3">Ainda não há ordens para este cliente.</td></tr>`}</tbody></table></div></div></div><div class="modal-footer"><button class="button button-danger small" data-action="delete-customer" data-id="${esc(customer.id)}">Excluir cliente</button><div class="modal-footer-right"><button class="button" data-action="close-modal">Fechar</button><button class="button button-primary" data-action="edit-customer" data-id="${esc(customer.id)}">Editar contato</button></div></div>`, "modal-wide");
+    showModal(`<div class="modal-header"><div><h2 id="dialog-title">${esc(customer.name)}</h2><p>Histórico e contato do cliente</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><div class="modal-body"><div class="customer-card-top" style="margin-bottom:18px"><span class="customer-avatar">${esc(initials(customer.name))}</span><span><strong style="display:block;font-size:11px">${esc(customer.phone)}</strong><span style="display:block;margin-top:3px;color:#98a29d;font-size:9px">${esc(customer.email || "E-mail não informado")}</span></span></div><div class="panel" style="overflow:hidden"><div class="panel-header"><div><h2>Ordens do cliente</h2><p>${orders.length} registros</p></div><button class="button button-primary small" data-action="new-order-for-customer" data-id="${esc(customer.id)}">${icon("plus")} Nova ordem</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Ordem</th><th>Equipamento</th><th>Status</th></tr></thead><tbody>${orders.length ? orders.map((order) => `<tr class="order-row"><td><button type="button" class="order-link order-code" data-action="open-order" data-id="${esc(order.id)}" aria-label="Abrir ordem ${esc(order.code)}">${esc(order.code)}</button><span class="cell-secondary">${formatDate(order.createdAt)}</span></td><td><span class="cell-primary">${esc(order.device.brand)} ${esc(order.device.model)}</span></td><td>${statusBadge(order.status)}</td></tr>`).join("") : `<tr><td colspan="3">Ainda não há ordens para este cliente.</td></tr>`}</tbody></table></div></div></div><div class="modal-footer"><button class="button button-danger small" data-action="delete-customer" data-id="${esc(customer.id)}">Excluir cliente</button><div class="modal-footer-right"><button class="button" data-action="close-modal">Fechar</button><button class="button button-primary" data-action="edit-customer" data-id="${esc(customer.id)}">Editar contato</button></div></div>`, "modal-wide");
   }
 
   function openEditCustomer(id) {
@@ -345,15 +408,15 @@
 
   function saveOrderMutation(order) {
     const index = data.orders.findIndex((item) => item.id === order.id);
-    if (index >= 0) data.orders[index] = order;
-    save();
+    if (index < 0) return false;
+    return persistChange(() => { data.orders[index] = order; });
   }
   function transition(id, next) {
     const order = orderById(id);
     if (!order) return;
     const result = Core.transitionOrder(order, next);
     if (!result.ok) { toast("Não foi possível atualizar", result.error, "error"); return; }
-    saveOrderMutation(result.order);
+    if (!saveOrderMutation(result.order)) return;
     toast("Status atualizado", `${order.code} agora está como ${Core.STATUS[next].label}.`);
     openOrderDetail(id);
     render();
@@ -374,10 +437,15 @@
       const order = orderById(id);
       const result = order && Core.approveQuote(order);
       if (!result?.ok) { toast("Não foi possível aprovar", result?.error || "Ordem não encontrada.", "error"); return; }
-      saveOrderMutation(result.order); toast("Orçamento aprovado", "O reparo foi iniciado."); openOrderDetail(id); render(); return;
+      if (!saveOrderMutation(result.order)) return; toast("Orçamento aprovado", "O reparo foi iniciado."); openOrderDetail(id); render(); return;
     }
-    if (action === "open-quote") { const order = orderById(id); if (order) openQuote(order); return; }
-    if (action === "open-payment") { const order = orderById(id); if (order) openPayment(order); return; }
+    if (action === "open-quote") {
+      const order = orderById(id);
+      if (!order) return;
+      if (!["diagnosing", "awaiting_approval"].includes(order.status)) { toast("Orçamento indisponível", "Inicie a análise antes de enviar um orçamento.", "error"); return; }
+      openQuote(order); return;
+    }
+    if (action === "open-payment") { const order = orderById(id); if (order && ["repairing", "ready"].includes(order.status) && order.quote.amount && order.payment.status !== "paid") openPayment(order); return; }
     if (action === "cancel-order") {
       const order = orderById(id);
       if (!order || !window.confirm(`Cancelar a ordem ${order.code}?`)) return;
@@ -390,15 +458,17 @@
       const count = data.orders.filter((item) => item.customerId === id).length;
       if (count) { toast("Cliente tem histórico", "Clientes com ordens precisam continuar no cadastro.", "error"); return; }
       if (!window.confirm("Excluir este cliente?")) return;
-      data.customers = data.customers.filter((item) => item.id !== id); save(); closeModal(); render(); toast("Cliente removido"); return;
+      if (!persistChange(() => { data.customers = data.customers.filter((item) => item.id !== id); })) return; closeModal(); render(); toast("Cliente removido"); return;
     }
-    if (action === "clear-search") { state.query = ""; render(); return; }
+    if (action === "clear-search") { state.query = ""; state.filter = "all"; render(); return; }
     if (action === "export-csv") { exportCsv(); return; }
     if (action === "backup") { exportBackup(); return; }
     if (action === "import") { document.getElementById("import-file").click(); return; }
     if (action === "reset-demo") {
       if (!window.confirm("Restaurar os dados de demonstração? Os registros salvos neste navegador serão substituídos.")) return;
-      const replacement = seededData(); data.shop = replacement.shop; data.customers = replacement.customers; data.services = replacement.services; data.orders = replacement.orders; save(); render(); toast("Demonstração restaurada", "Os exemplos iniciais voltaram para este navegador."); return;
+      const replacement = seededData();
+      if (!persistChange(() => { data.shop = replacement.shop; data.customers = replacement.customers; data.services = replacement.services; data.orders = replacement.orders; })) return;
+      render(); toast("Demonstração restaurada", "Os exemplos iniciais voltaram para este navegador."); return;
     }
     if (action === "notifications") { toast("Tudo em dia", "Você verá aqui alertas de ordens e aprovações."); return; }
     if (action === "help") { openHelp(); return; }
@@ -407,28 +477,37 @@
   }
 
   document.addEventListener("click", (event) => {
-    const target = event.target.closest("[data-action], [data-view], [data-filter]");
+    const target = event.target.closest?.("[data-action], [data-view], [data-filter]");
     if (!target) return;
     if (target.dataset.action === "backdrop" && event.target !== target) return;
     if (target.dataset.view && viewNames[target.dataset.view]) { setView(target.dataset.view); return; }
     if (target.dataset.filter) { state.filter = target.dataset.filter; render(); return; }
     handleAction(target.dataset.action, target);
   });
-  document.getElementById("mobile-menu").addEventListener("click", () => document.getElementById("sidebar").classList.toggle("open"));
+  document.getElementById("mobile-menu").addEventListener("click", toggleSidebar);
+  document.getElementById("sidebar-backdrop").addEventListener("click", closeSidebar);
   document.getElementById("notifications-button").addEventListener("click", () => handleAction("notifications", {}));
   document.getElementById("help-button").addEventListener("click", () => openHelp());
   document.getElementById("profile-button").addEventListener("click", () => handleAction("profile", {}));
+  window.addEventListener?.("storage", (event) => {
+    if (event.key !== STORAGE_KEY || !event.newValue) return;
+    try {
+      const validated = Core.validateSnapshot(JSON.parse(event.newValue));
+      if (!validated.ok) return;
+      replaceData(validated.data);
+      render();
+      toast("Dados atualizados", "Outra aba salvou alterações nesta assistência.");
+    } catch (error) { console.warn("Não foi possível sincronizar a cópia local.", error); }
+  });
 
   document.addEventListener("input", (event) => {
     if (event.target.id === "global-search") {
       state.query = event.target.value;
-      if (state.view === "home") { state.view = "orders"; document.querySelectorAll(".nav-item[data-view]").forEach((node) => node.classList.toggle("active", node.dataset.view === "orders")); document.getElementById("crumb-current").textContent = viewNames.orders; }
-      if (["orders", "customers"].includes(state.view)) {
-        const cursor = event.target.selectionStart;
-        render();
-        const local = document.getElementById(state.view === "orders" ? "orders-search" : "customers-search");
-        if (local) { local.focus(); local.setSelectionRange(cursor, cursor); }
-      }
+      state.view = "orders";
+      state.filter = "all";
+      viewContainer.innerHTML = renderOrders();
+      updateNavigation();
+      updateBadge();
       return;
     }
     if (event.target.id === "orders-search" || event.target.id === "customers-search") {
@@ -447,19 +526,22 @@
     if (form.id === "create-order-form") {
       const result = Core.createOrder(values, data.orders);
       if (!result.ok) { toast("Confira os campos", Object.values(result.errors)[0], "error"); return; }
-      data.orders.push(result.order); save(); closeModal(); setView("orders"); toast("Ordem criada", `${result.order.code} já está no acompanhamento.`); openOrderDetail(result.order.id); return;
+      if (!persistChange(() => { data.orders.push(result.order); })) return; closeModal(); setView("orders"); toast("Ordem criada", `${result.order.code} já está no acompanhamento.`); openOrderDetail(result.order.id); return;
     }
     if (form.id === "create-customer-form") {
       const phone = String(values.phone || "").trim();
-      if (phone.replace(/\D/g, "").length < 10) { toast("Confira o telefone", "Informe DDD e número para consulta de reparo.", "error"); return; }
+      if (!Core.normalizeText(values.name)) { toast("Confira o nome", "Informe o nome do cliente.", "error"); return; }
+      if (phone.replace(/\D/g, "").length < 10 || phone.replace(/\D/g, "").length > 13) { toast("Confira o telefone", "Informe DDD e número com até 13 dígitos.", "error"); return; }
       const customer = { id: Core.safeId("cus"), name: Core.normalizeText(values.name), phone, email: Core.normalizeText(values.email), createdAt: new Date().toISOString() };
-      data.customers.push(customer); save(); closeModal(); render(); toast("Cliente cadastrado", `${customer.name} já pode receber uma ordem.`); return;
+      if (!persistChange(() => { data.customers.push(customer); })) return; closeModal(); render(); toast("Cliente cadastrado", `${customer.name} já pode receber uma ordem.`); return;
     }
     if (form.id === "edit-customer-form") {
       const customer = customerById(form.dataset.id);
       if (!customer) return;
-      Object.assign(customer, { name: Core.normalizeText(values.name), phone: Core.normalizeText(values.phone), email: Core.normalizeText(values.email) });
-      save(); openCustomerDetail(customer.id); render(); toast("Contato atualizado", customer.name); return;
+      const phone = Core.normalizeText(values.phone);
+      if (phone.replace(/\D/g, "").length < 10 || phone.replace(/\D/g, "").length > 13) { toast("Confira o telefone", "Informe DDD e número com até 13 dígitos.", "error"); return; }
+      const updatedCustomer = { ...customer, name: Core.normalizeText(values.name), phone, email: Core.normalizeText(values.email) };
+      if (!persistChange(() => { Object.assign(customer, updatedCustomer); })) return; openCustomerDetail(customer.id); render(); toast("Contato atualizado", customer.name); return;
     }
     if (form.id === "quote-form") {
       const order = orderById(form.dataset.id);
@@ -468,21 +550,21 @@
       if (!Number.isFinite(amount) || amount <= 0) { toast("Valor inválido", "Informe um valor maior que zero.", "error"); return; }
       const updated = { ...order, quote: { amount, status: "sent" }, observations: Core.normalizeText(values.note), updatedAt: new Date().toISOString(), timeline: [...order.timeline, { at: new Date().toISOString(), title: "Orçamento enviado", detail: `Valor de ${currency(amount)} encaminhado para aprovação.` }] };
       if (order.status === "diagnosing") updated.status = "awaiting_approval";
-      saveOrderMutation(updated); openOrderDetail(updated.id); render(); toast("Orçamento enviado", "A ordem aguarda a aprovação do cliente."); return;
+      if (!saveOrderMutation(updated)) return; openOrderDetail(updated.id); render(); toast("Orçamento enviado", "A ordem aguarda a aprovação do cliente."); return;
     }
     if (form.id === "payment-form") {
       const order = orderById(form.dataset.id);
       if (!order) return;
       const result = Core.markPaid(order, values.method);
       if (!result.ok) { toast("Não foi possível registrar", result.error, "error"); return; }
-      saveOrderMutation(result.order); openOrderDetail(order.id); render(); toast("Pagamento registrado", `${currency(order.quote.amount)} via ${values.method}.`); return;
+      if (!saveOrderMutation(result.order)) return; openOrderDetail(order.id); render(); toast("Pagamento registrado", `${currency(order.quote.amount)} via ${values.method}.`); return;
     }
     if (form.id === "note-form") {
       const order = orderById(state.activeOrderId);
       const note = Core.normalizeText(values.note);
       if (!order || !note) return;
       const updated = { ...order, updatedAt: new Date().toISOString(), timeline: [...order.timeline, { at: new Date().toISOString(), title: "Observação interna", detail: note }] };
-      saveOrderMutation(updated); openOrderDetail(order.id, "history"); toast("Observação adicionada"); return;
+      if (!saveOrderMutation(updated)) return; openOrderDetail(order.id, "history"); toast("Observação adicionada"); return;
     }
     if (form.id === "portal-form") {
       const code = Core.normalizeText(values.code).toLocaleUpperCase("pt-BR");
@@ -493,14 +575,20 @@
       state.portalOrder = order; document.getElementById("portal-result").innerHTML = renderPortalResult(order); return;
     }
     if (form.id === "service-form") {
-      const service = { name: Core.normalizeText(values.name), description: Core.normalizeText(values.description), price: Math.max(0, Number(values.price) || 0), duration: Core.normalizeText(values.duration) || "A combinar" };
-      if (form.dataset.id) Object.assign(data.services.find((item) => item.id === form.dataset.id), service);
-      else data.services.push({ id: Core.safeId("srv"), ...service });
-      save(); closeModal(); render(); toast(form.dataset.id ? "Serviço atualizado" : "Serviço adicionado", service.name); return;
+      const price = values.price === "" ? 0 : Number(values.price);
+      if (!Number.isFinite(price) || price < 0) { toast("Preço inválido", "Informe um valor igual ou maior que zero.", "error"); return; }
+      const service = { name: Core.normalizeText(values.name), description: Core.normalizeText(values.description), price, duration: Core.normalizeText(values.duration) || "A combinar" };
+      const id = form.dataset.id;
+      const saved = persistChange(() => {
+        if (id) Object.assign(data.services.find((item) => item.id === id), service);
+        else data.services.push({ id: Core.safeId("srv"), ...service });
+      });
+      if (!saved) return; closeModal(); render(); toast(id ? "Serviço atualizado" : "Serviço adicionado", service.name); return;
     }
     if (form.id === "shop-form") {
-      data.shop = { name: Core.normalizeText(values.name), owner: Core.normalizeText(values.owner), phone: Core.normalizeText(values.phone) };
-      save(); render(); toast("Dados da oficina salvos"); return;
+      const shop = { name: Core.normalizeText(values.name), owner: Core.normalizeText(values.owner), phone: Core.normalizeText(values.phone) };
+      if (!shop.name || !shop.owner) { toast("Confira os dados", "Informe o nome da assistência e o responsável.", "error"); return; }
+      if (!persistChange(() => { data.shop = shop; })) return; render(); toast("Dados da oficina salvos"); return;
     }
   });
 
@@ -510,21 +598,26 @@
       event.target.value = "";
       if (!file) return;
       try {
+        if (file.size > 25 * 1024 * 1024) { toast("Arquivo muito grande", "Escolha uma cópia JSON de até 25 MB.", "error"); return; }
         const parsed = JSON.parse(await file.text());
-        if (!Array.isArray(parsed.orders) || !Array.isArray(parsed.customers) || !Array.isArray(parsed.services)) throw new Error("Estrutura inválida.");
-        data.shop = parsed.shop || data.shop; data.orders = parsed.orders; data.customers = parsed.customers; data.services = parsed.services; save(); render(); toast("Cópia restaurada", `${data.orders.length} ordens carregadas.`);
-      } catch (error) { toast("Arquivo não reconhecido", "Escolha uma cópia JSON gerada pelo OrdemCerta.", "error"); }
+        const validated = Core.validateSnapshot(parsed);
+        if (!validated.ok) { toast("Cópia inválida", validated.error, "error"); return; }
+        if (!persistChange(() => { Object.assign(data, validated.data); })) return;
+        render(); toast("Cópia restaurada", `${data.orders.length} ordens carregadas.`);
+      } catch (error) { toast("Arquivo não reconhecido", "Escolha uma cópia JSON válida gerada pelo OrdemCerta.", "error"); }
       return;
     }
     if (event.target.matches("input[data-action='add-photo']")) {
       const file = event.target.files?.[0];
       if (!file) return;
       if (!file.type.startsWith("image/")) { toast("Arquivo inválido", "Escolha uma imagem.", "error"); return; }
+      if (file.size > 15 * 1024 * 1024) { toast("Imagem muito grande", "Escolha uma foto de até 15 MB.", "error"); return; }
       try {
         const dataUrl = await compressImage(file);
         const order = orderById(event.target.dataset.id);
         if (!order) return;
-        order.attachments = [dataUrl]; save(); openOrderDetail(order.id); toast("Foto anexada", "Imagem reduzida para caber na cópia local.");
+        if (!persistChange(() => { order.attachments = [dataUrl]; })) return;
+        openOrderDetail(order.id); toast("Foto anexada", "Imagem reduzida para caber na cópia local.");
       } catch (error) { toast("Não foi possível carregar a foto", "Tente uma imagem menor.", "error"); }
     }
   });
@@ -571,9 +664,32 @@
   }
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && modalRoot.innerHTML) closeModal();
+    if (event.key === "Escape" && modalRoot.innerHTML) { closeModal(); return; }
+    if (event.key === "Escape" && document.getElementById("sidebar").classList.contains("open")) { closeSidebar(); document.getElementById("mobile-menu").focus(); return; }
+    if (event.key === "Tab" && modalRoot.innerHTML) {
+      const dialog = modalRoot.querySelector(".modal");
+      const focusable = focusableWithin(dialog);
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first) { event.preventDefault(); modalRoot.querySelector(".modal")?.focus(); return; }
+      if (!dialog.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+    if (event.key === "Tab") {
+      const sidebar = document.getElementById("sidebar");
+      if (!sidebar.classList.contains("open")) return;
+      const focusable = focusableWithin(sidebar);
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first) { event.preventDefault(); document.getElementById("mobile-menu").focus(); return; }
+      if (!sidebar.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === "k") { event.preventDefault(); document.getElementById("global-search").focus(); }
   });
   updateDate();
   render();
+  if (!persistenceAvailable) toast("Armazenamento indisponível", "As alterações só ficam nesta sessão até o navegador liberar o armazenamento local.", "error");
 })();

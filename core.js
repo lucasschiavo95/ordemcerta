@@ -47,16 +47,18 @@
     const model = normalizeText(input.model);
     const issue = normalizeText(input.issue);
     const errors = {};
+    const quoteInput = input.quoteAmount === "" || input.quoteAmount == null ? 0 : Number(input.quoteAmount);
     if (!customerId) errors.customerId = "Escolha um cliente.";
     if (!type) errors.type = "Informe o tipo de equipamento.";
     if (!brand) errors.brand = "Informe a marca.";
     if (!model) errors.model = "Informe o modelo.";
     if (!issue) errors.issue = "Descreva o problema relatado.";
+    if (!Number.isFinite(quoteInput) || quoteInput < 0) errors.quoteAmount = "Informe um orçamento igual ou maior que zero.";
     if (Object.keys(errors).length) return { ok: false, errors };
 
     const createdAt = now.toISOString();
     const dueAt = input.dueAt ? new Date(`${input.dueAt}T12:00:00`).toISOString() : null;
-    const quoteAmount = Math.max(0, money(input.quoteAmount));
+    const quoteAmount = money(quoteInput);
     const order = {
       id: `ord_${now.getTime()}_${Math.random().toString(36).slice(2, 7)}`,
       code: makeCode(orders, now),
@@ -84,7 +86,7 @@
     if (nextStatus === "repairing" && order.quote?.amount > 0 && order.quote?.status !== "approved") {
       return { ok: false, error: "Aprove o orçamento antes de iniciar o reparo." };
     }
-    if (nextStatus === "delivered" && order.payment?.status !== "paid") {
+    if (nextStatus === "delivered" && order.quote?.amount > 0 && order.payment?.status !== "paid") {
       return { ok: false, error: "Registre o pagamento antes de marcar a entrega." };
     }
     const updated = { ...order, status: nextStatus, updatedAt: now.toISOString(), timeline: [...(order.timeline || [])] };
@@ -110,9 +112,11 @@
   }
 
   function markPaid(order, method = "Pix", now = new Date()) {
-    if (["canceled", "delivered"].includes(order.status) && order.status === "canceled") return { ok: false, error: "Uma ordem cancelada não pode receber pagamento." };
+    if (order.status === "canceled") return { ok: false, error: "Uma ordem cancelada não pode receber pagamento." };
+    if (order.status === "delivered") return { ok: false, error: "A ordem já foi entregue." };
+    if (!["repairing", "ready"].includes(order.status)) return { ok: false, error: "Registre o pagamento quando o reparo estiver em andamento ou pronto." };
     if (order.payment?.status === "paid") return { ok: false, error: "Este pagamento já está registrado." };
-    const updated = { ...order, payment: { status: "paid", method }, updatedAt: now.toISOString(), timeline: [...(order.timeline || []), { at: now.toISOString(), title: "Pagamento registrado", detail: `Pagamento confirmado via ${method}.` }] };
+    const updated = { ...order, payment: { status: "paid", method, paidAt: now.toISOString() }, updatedAt: now.toISOString(), timeline: [...(order.timeline || []), { at: now.toISOString(), title: "Pagamento registrado", detail: `Pagamento confirmado via ${method}.` }] };
     return { ok: true, order: updated };
   }
 
@@ -128,7 +132,7 @@
     const year = now.getFullYear();
     const active = orders.filter((order) => !["delivered", "canceled"].includes(order.status));
     const paidThisMonth = orders.filter((order) => {
-      const date = new Date(order.updatedAt || order.createdAt);
+      const date = new Date(order.payment?.paidAt || order.updatedAt || order.createdAt);
       return order.payment?.status === "paid" && order.status !== "canceled" && date.getMonth() === month && date.getFullYear() === year;
     });
     const pendingQuotes = orders.filter((order) => order.status === "awaiting_approval");
@@ -152,5 +156,51 @@
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   }
 
-  return Object.freeze({ STATUS, NEXT, normalizeText, makeCode, createOrder, transitionOrder, approveQuote, markPaid, matchesQuery, getMetrics, safeId });
+  function validateSnapshot(snapshot) {
+    const fail = (error) => ({ ok: false, error });
+    if (!snapshot || typeof snapshot !== "object") return fail("O arquivo precisa conter uma cópia do OrdemCerta.");
+    if (!Array.isArray(snapshot.customers) || !Array.isArray(snapshot.orders) || !Array.isArray(snapshot.services)) return fail("A cópia precisa incluir clientes, ordens e serviços.");
+
+    const customerIds = new Set();
+    for (const customer of snapshot.customers) {
+      if (!customer || typeof customer.id !== "string" || !customer.id.trim() || typeof customer.name !== "string" || typeof customer.phone !== "string") return fail("Há um cliente com dados incompletos na cópia.");
+      if (customerIds.has(customer.id)) return fail("A cópia contém clientes duplicados.");
+      customerIds.add(customer.id);
+    }
+
+    const orderIds = new Set();
+    for (const order of snapshot.orders) {
+      if (!order || typeof order.id !== "string" || typeof order.code !== "string" || typeof order.customerId !== "string") return fail("Há uma ordem com dados incompletos na cópia.");
+      if (orderIds.has(order.id)) return fail("A cópia contém ordens duplicadas.");
+      if (!customerIds.has(order.customerId)) return fail(`A ordem ${order.code} está sem um cliente correspondente.`);
+      if (!STATUS[order.status]) return fail(`A ordem ${order.code} tem um status desconhecido.`);
+      if (!order.device || !["type", "brand", "model"].every((key) => typeof order.device[key] === "string")) return fail(`A ordem ${order.code} está sem os dados do equipamento.`);
+      if (!order.quote || !Number.isFinite(Number(order.quote.amount)) || Number(order.quote.amount) < 0) return fail(`A ordem ${order.code} tem um orçamento inválido.`);
+      if (!order.payment || !["pending", "paid"].includes(order.payment.status)) return fail(`A ordem ${order.code} tem um estado de pagamento inválido.`);
+      if (order.timeline != null && !Array.isArray(order.timeline)) return fail(`A ordem ${order.code} tem um histórico inválido.`);
+      if (order.attachments != null && (!Array.isArray(order.attachments) || order.attachments.some((file) => typeof file !== "string" || !file.startsWith("data:image/")))) return fail(`A ordem ${order.code} tem uma foto inválida.`);
+      orderIds.add(order.id);
+    }
+
+    const serviceIds = new Set();
+    for (const service of snapshot.services) {
+      if (!service || typeof service.id !== "string" || typeof service.name !== "string" || !service.name.trim()) return fail("Há um serviço com dados incompletos na cópia.");
+      if (serviceIds.has(service.id)) return fail("A cópia contém serviços duplicados.");
+      if (!Number.isFinite(Number(service.price)) || Number(service.price) < 0) return fail(`O serviço ${service.name} tem um preço inválido.`);
+      serviceIds.add(service.id);
+    }
+
+    const shop = snapshot.shop && typeof snapshot.shop === "object" ? snapshot.shop : {};
+    return {
+      ok: true,
+      data: {
+        shop: { name: normalizeText(shop.name) || "Minha assistência", owner: normalizeText(shop.owner), phone: normalizeText(shop.phone) },
+        customers: snapshot.customers,
+        orders: snapshot.orders,
+        services: snapshot.services,
+      },
+    };
+  }
+
+  return Object.freeze({ STATUS, NEXT, normalizeText, makeCode, createOrder, transitionOrder, approveQuote, markPaid, matchesQuery, getMetrics, safeId, validateSnapshot });
 });
