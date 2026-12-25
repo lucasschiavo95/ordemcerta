@@ -41,6 +41,19 @@ test("blocks invalid status changes and records valid transitions", () => {
   assert.equal(result.order.timeline.length, 1);
 });
 
+test("records and updates a diagnosis only while an order is in analysis", () => {
+  const now = new Date("2026-12-24T12:00:00Z");
+  const order = { status: "diagnosing", diagnosis: "", timeline: [] };
+  const recorded = core.recordDiagnosis(order, "  Conector   USB-C danificado. ", now);
+  assert.equal(recorded.ok, true);
+  assert.equal(recorded.order.diagnosis, "Conector USB-C danificado.");
+  assert.equal(recorded.order.timeline[0].title, "Diagnóstico registrado");
+  const updated = core.recordDiagnosis(recorded.order, "Trocar conector e testar carga.", now);
+  assert.equal(updated.order.timeline[1].title, "Diagnóstico atualizado");
+  assert.equal(core.recordDiagnosis(order, "   ", now).ok, false);
+  assert.equal(core.recordDiagnosis({ ...order, status: "ready" }, "Diagnóstico", now).ok, false);
+});
+
 test("requires payment before delivery", () => {
   const order = { status: "ready", quote: { amount: 250, status: "approved" }, payment: { status: "pending" }, timeline: [] };
   assert.equal(core.transitionOrder(order, "delivered").ok, false);

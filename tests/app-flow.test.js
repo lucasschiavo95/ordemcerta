@@ -56,6 +56,7 @@ function loadApp() {
   const elements = new Map();
   const listeners = new Map();
   const storage = new Map();
+  const downloads = [];
   let storageFailure = false;
   const getElementById = (id) => {
     if (!elements.has(id)) elements.set(id, new StubElement(id));
@@ -91,7 +92,7 @@ function loadApp() {
     Math,
     JSON,
     Blob,
-    URL,
+    URL: { createObjectURL: (blob) => { downloads.push(blob); return "blob:test"; }, revokeObjectURL() {} },
     setTimeout: () => 1,
     clearTimeout: () => {},
   });
@@ -118,10 +119,10 @@ function loadApp() {
     form.dataset = dataset;
     for (const listener of listeners.get("submit") || []) listener({ target: form, preventDefault() {} });
   };
-  return { context, elements, storage, click, dispatchClick, dispatch, submit, setStorageFailure: (value) => { storageFailure = value; } };
+  return { context, elements, storage, downloads, click, dispatchClick, dispatch, submit, setStorageFailure: (value) => { storageFailure = value; } };
 }
 
-test("user flow: creates a customer and completes an order through payment and delivery", () => {
+test("user flow: creates a customer and completes an order through payment and delivery", async () => {
   const app = loadApp();
   const view = app.elements.get("view-container");
   const modal = app.elements.get("modal-root");
@@ -150,9 +151,24 @@ test("user flow: creates a customer and completes an order through payment and d
 
   app.click({ action: "transition", id: order.id, next: "diagnosing" });
   assert.equal(JSON.parse(app.storage.get("ordemcerta-demo-v1")).orders.find((item) => item.id === order.id).status, "diagnosing");
+  app.click({ action: "open-diagnosis", id: order.id });
+  assert.match(modal.innerHTML, /diagnosis-form/);
+  app.submit("diagnosis-form", { diagnosis: "Conector USB-C danificado; troca recomendada." }, { id: order.id });
+  let savedOrder = JSON.parse(app.storage.get("ordemcerta-demo-v1")).orders.find((item) => item.id === order.id);
+  assert.equal(savedOrder.diagnosis, "Conector USB-C danificado; troca recomendada.");
+  assert.equal(savedOrder.timeline.at(-1).title, "Diagnóstico registrado");
+  assert.match(modal.innerHTML, /DIAGNÓSTICO TÉCNICO/);
+
   app.click({ action: "open-quote", id: order.id });
-  app.submit("quote-form", { amount: "275", note: "Peça e instalação inclusas." }, { id: order.id });
-  assert.equal(JSON.parse(app.storage.get("ordemcerta-demo-v1")).orders.find((item) => item.id === order.id).status, "awaiting_approval");
+  assert.match(modal.innerHTML, /quote-service-template/);
+  app.dispatch("change", { target: { id: "quote-service-template", value: "srv_screen" } });
+  assert.equal(app.elements.get("quote-amount").value, "420.00");
+  assert.equal(app.elements.get("quote-note").value, "Substituição de tela e teste de toque.");
+  app.submit("quote-form", { amount: "275", serviceId: "srv_screen", note: "Peça e instalação inclusas." }, { id: order.id });
+  savedOrder = JSON.parse(app.storage.get("ordemcerta-demo-v1")).orders.find((item) => item.id === order.id);
+  assert.equal(savedOrder.status, "awaiting_approval");
+  assert.equal(savedOrder.quote.serviceName, "Troca de tela");
+  assert.match(savedOrder.timeline.at(-1).detail, /Troca de tela/);
   app.click({ action: "approve-quote", id: order.id });
   assert.equal(JSON.parse(app.storage.get("ordemcerta-demo-v1")).orders.find((item) => item.id === order.id).status, "repairing");
   app.click({ action: "transition", id: order.id, next: "ready" });
@@ -169,6 +185,12 @@ test("user flow: creates a customer and completes an order through payment and d
   app.submit("portal-form", { code: order.code, phone: "1122" });
   assert.match(app.elements.get("portal-result").innerHTML, new RegExp(order.code));
   assert.match(app.elements.get("portal-result").innerHTML, /iPhone 15/);
+  assert.match(app.elements.get("portal-result").innerHTML, /Orçamento · Troca de tela/);
+  assert.match(app.elements.get("portal-result").innerHTML, /Peça e instalação inclusas\./);
+  app.click({ action: "export-csv" });
+  assert.match(await app.downloads[0].text(), /Serviço de referência/);
+  assert.match(await app.downloads[0].text(), /Troca de tela/);
+  assert.match(await app.downloads[0].text(), /Conector USB-C danificado/);
 });
 
 test("user flow: order search and mobile navigation remain usable", () => {

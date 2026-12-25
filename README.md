@@ -16,6 +16,8 @@ Também é possível abrir `index.html` diretamente, mas alguns recursos de nave
 - Criação, busca, filtro e acompanhamento de ordens de serviço.
 - Cadastro de clientes e histórico de atendimento.
 - Fluxo de ordem: recebido → análise → orçamento → aprovação → reparo → pronto → pagamento → entrega.
+- Registro e edição do diagnóstico técnico na etapa de análise, com histórico na ordem.
+- Orçamento pode partir de um serviço do catálogo, preenchendo valor e descrição como referência ajustável.
 - Consulta do cliente com código da ordem e os quatro últimos dígitos do telefone.
 - Catálogo editável de serviços, relatórios e exportação CSV.
 - Anexos de foto com redução local, observações na linha do tempo e cópia de segurança JSON.
