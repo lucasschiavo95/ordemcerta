@@ -2,6 +2,7 @@
   "use strict";
 
   const Core = window.OrdemCertaCore;
+  const Data = window.OrdemCertaData;
   const STORAGE_KEY = "ordemcerta-demo-v1";
   const viewNames = { home: "Visão geral", orders: "Ordens de serviço", customers: "Clientes", catalog: "Serviços", reports: "Relatórios", portal: "Consulta de reparo", settings: "Configurações" };
   const icons = {
@@ -34,71 +35,28 @@
   const icon = (name, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.spark}</svg>`;
   document.querySelectorAll("[data-icon]").forEach((node) => { node.innerHTML = icon(node.dataset.icon); });
 
-  const dateDaysAgo = (days, hour = 11) => {
-    const date = new Date();
-    date.setDate(date.getDate() - days);
-    date.setHours(hour, (days * 13) % 60, 0, 0);
-    return date.toISOString();
-  };
-  const dateDaysAhead = (days) => {
-    const date = new Date();
-    date.setDate(date.getDate() + days);
-    date.setHours(12, 0, 0, 0);
-    return date.toISOString();
-  };
-  const seededData = () => {
-    const customers = [
-      { id: "cus_camila", name: "Camila Alves", phone: "(11) 98842-1160", email: "camila.alves@email.com", createdAt: dateDaysAgo(80) },
-      { id: "cus_bruno", name: "Bruno Nascimento", phone: "(11) 99175-2034", email: "bruno.n@email.com", createdAt: dateDaysAgo(47) },
-      { id: "cus_denise", name: "Denise Rocha", phone: "(11) 97631-8092", email: "denise.rocha@email.com", createdAt: dateDaysAgo(31) },
-      { id: "cus_thiago", name: "Thiago Mendes", phone: "(11) 98504-7712", email: "thiago.mendes@email.com", createdAt: dateDaysAgo(18) },
-      { id: "cus_julia", name: "Júlia Pereira", phone: "(11) 99201-6438", email: "julia.pereira@email.com", createdAt: dateDaysAgo(12) },
-      { id: "cus_marcos", name: "Marcos Lima", phone: "(11) 98493-1107", email: "marcos.lima@email.com", createdAt: dateDaysAgo(7) },
-    ];
-    const make = (id, code, customerId, device, issue, status, days, amount, quoteStatus, paid, due, diagnosis = "") => ({
-      id, code, customerId, device, issue, diagnosis, status,
-      quote: { amount, status: quoteStatus },
-      payment: { status: paid ? "paid" : "pending", method: paid ? "Pix" : "" },
-      createdAt: dateDaysAgo(days), updatedAt: dateDaysAgo(Math.max(0, days - (status === "delivered" ? 1 : 0)), 15), dueAt: dateDaysAhead(due),
-      assignedTo: "Rafael Mendes", observations: "", attachments: [],
-      timeline: [{ at: dateDaysAgo(days), title: "Equipamento recebido", detail: "Ordem aberta e aguardando análise." }, ...(status !== "received" ? [{ at: dateDaysAgo(Math.max(0, days - 1)), title: Core.STATUS[status].label, detail: status === "awaiting_approval" ? "Orçamento enviado ao cliente para aprovação." : "Acompanhamento atualizado pela equipe." }] : [])],
-    });
-    const orders = [
-      make("ord_demo_1048", "OC-26-1048", "cus_camila", { type: "Celular", brand: "Apple", model: "iPhone 13", serial: "F2LQ91K7" }, "Aparelho não carrega e aquece ao conectar o cabo.", "received", 0, 0, "pending", false, 2),
-      make("ord_demo_1047", "OC-26-1047", "cus_bruno", { type: "Notebook", brand: "Dell", model: "Inspiron 15 3520", serial: "D4P8J1M" }, "Tela pisca quando movimenta a tampa; verificar conexão do display.", "diagnosing", 1, 0, "pending", false, 1, "Análise inicial indica possível mau contato no cabo flat."),
-      make("ord_demo_1046", "OC-26-1046", "cus_denise", { type: "Celular", brand: "Samsung", model: "Galaxy S22", serial: "R58N31Z" }, "Troca de tela após queda. Cliente relata manchas e toque falhando.", "awaiting_approval", 2, 489.9, "sent", false, 0, "Tela frontal danificada; substituição do conjunto recomendada."),
-      make("ord_demo_1045", "OC-26-1045", "cus_thiago", { type: "Notebook", brand: "Lenovo", model: "IdeaPad 3", serial: "MP2A3V9" }, "Bateria descarrega rápido e não passa de 40%.", "repairing", 3, 329, "approved", false, 1, "Bateria com capacidade abaixo do recomendado."),
-      make("ord_demo_1044", "OC-26-1044", "cus_julia", { type: "Tablet", brand: "Apple", model: "iPad 9ª geração", serial: "Q7W3V5N" }, "Vidro trincado; aparelho liga e responde ao toque.", "ready", 4, 560, "approved", false, 0, "Reparo concluído e aparelho testado."),
-      make("ord_demo_1043", "OC-26-1043", "cus_marcos", { type: "Celular", brand: "Motorola", model: "Moto G84", serial: "MZ7C49P" }, "Conector USB-C com folga e carregamento intermitente.", "delivered", 6, 189, "approved", true, -1, "Conector substituído; carregamento e dados testados."),
-      make("ord_demo_1042", "OC-26-1042", "cus_camila", { type: "Notebook", brand: "Acer", model: "Aspire 5", serial: "NXC4G7" }, "Limpeza interna e revisão preventiva.", "delivered", 11, 240, "approved", true, -7, "Limpeza e troca de pasta térmica realizadas."),
-    ];
-    return {
-      shop: { name: "Oficina do Felipe", owner: "Rafael Mendes", phone: "(11) 3333-0198" },
-      customers,
-      services: [
-        { id: "srv_diag", name: "Diagnóstico técnico", description: "Avaliação completa e identificação do defeito.", price: 80, duration: "Até 1 dia útil" },
-        { id: "srv_screen", name: "Troca de tela", description: "Substituição de tela e teste de toque.", price: 420, duration: "1 a 2 dias úteis" },
-        { id: "srv_battery", name: "Troca de bateria", description: "Instalação e teste de autonomia.", price: 295, duration: "1 dia útil" },
-        { id: "srv_clean", name: "Limpeza e revisão", description: "Limpeza interna e revisão preventiva.", price: 180, duration: "Até 2 dias úteis" },
-        { id: "srv_port", name: "Conector de carga", description: "Reparo ou substituição do conector.", price: 210, duration: "1 a 2 dias úteis" },
-        { id: "srv_data", name: "Recuperação de dados", description: "Avaliação e recuperação de arquivos.", price: 350, duration: "Até 3 dias úteis" },
-      ],
-      orders,
-    };
-  };
-
   let persistenceAvailable = true;
   function loadData() {
+    let stored = null;
     try {
-      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      const validated = Core.validateSnapshot(parsed);
-      if (validated.ok) return validated.data;
-      if (parsed) console.warn("Cópia local inválida; carregando demonstração.", validated.error);
-    } catch (error) { persistenceAvailable = false; console.warn("Dados locais indisponíveis; carregando demonstração.", error); }
-    const data = seededData();
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
+      stored = localStorage.getItem(STORAGE_KEY);
+    } catch (error) {
+      persistenceAvailable = false;
+      console.warn("Dados locais indisponíveis; começando com dados vazios.", error);
+    }
+    if (stored) {
+      try {
+        const validated = Core.validateSnapshot(JSON.parse(stored));
+        if (validated.ok) return validated.data;
+        console.warn("Cópia local inválida; começando com dados vazios.", validated.error);
+      } catch (error) {
+        console.warn("Cópia local inválida; começando com dados vazios.", error);
+      }
+    }
+    const emptyData = Data.createEmpty();
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(emptyData)); }
     catch (error) { persistenceAvailable = false; console.warn("Armazenamento local indisponível.", error); }
-    return data;
+    return emptyData;
   }
 
   const data = loadData();
@@ -129,6 +87,16 @@
   function customerById(id) { return data.customers.find((customer) => customer.id === id); }
   function orderById(id) { return data.orders.find((order) => order.id === id); }
   function initials(name) { return String(name || "OC").split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toLocaleUpperCase("pt-BR")).join(""); }
+  function updateShopIdentity() {
+    const shopName = Core.normalizeText(data.shop.name) || "Minha assistência";
+    const owner = Core.normalizeText(data.shop.owner) || "Administrador";
+    document.getElementById("workspace-name").textContent = shopName;
+    document.getElementById("workspace-avatar").textContent = initials(shopName);
+    document.getElementById("shop-breadcrumb").textContent = shopName;
+    document.getElementById("profile-name").textContent = owner;
+    document.getElementById("profile-avatar").textContent = initials(owner);
+    document.getElementById("profile-button").setAttribute("aria-label", `Perfil de ${owner}`);
+  }
   function formatDate(value, options = { day: "2-digit", month: "short" }) {
     if (!value) return "—";
     const date = new Date(value);
@@ -227,7 +195,25 @@
     }).join("");
   }
 
+  function renderGettingStarted() {
+    const hasCustomer = data.customers.length > 0;
+    const configured = Boolean(data.shop.owner);
+    const firstStep = configured ? "Concluído" : "Opcional";
+    const secondStep = hasCustomer ? "Concluído" : "Próximo passo";
+    return `${pageHeading("Bem-vindo ao OrdemCerta", "Comece com seus próprios dados. Esta sessão não vem misturada com clientes de exemplo.", "", "PRIMEIRO ACESSO")}
+      <section class="panel onboarding-panel" aria-labelledby="onboarding-title">
+        <div class="onboarding-heading"><span class="onboarding-mark">${icon("spark")}</span><div><h2 id="onboarding-title">Sua oficina, organizada em três passos</h2><p>As informações ficam salvas neste navegador. Você pode configurar os dados da oficina agora ou depois.</p></div></div>
+        <div class="onboarding-steps">
+          <article class="onboarding-step ${configured ? "complete" : ""}"><span class="onboarding-step-number">1</span><div class="onboarding-step-copy"><span class="onboarding-step-state">${firstStep}</span><h3>Personalize a oficina</h3><p>Defina o nome e o contato que aparecem na consulta do cliente.</p></div><button class="button small" data-view="settings">Configurar</button></article>
+          <article class="onboarding-step ${hasCustomer ? "complete" : "current"}"><span class="onboarding-step-number">2</span><div class="onboarding-step-copy"><span class="onboarding-step-state">${secondStep}</span><h3>Cadastre seu cliente</h3><p>Informe o nome e telefone para abrir a primeira ordem.</p></div><button class="button small ${hasCustomer ? "" : "button-primary"}" data-action="new-customer">${hasCustomer ? "Adicionar cliente" : "Cadastrar cliente"}</button></article>
+          <article class="onboarding-step ${hasCustomer ? "current" : ""}"><span class="onboarding-step-number">3</span><div class="onboarding-step-copy"><span class="onboarding-step-state">${hasCustomer ? "Próximo passo" : "Depois do cliente"}</span><h3>Abra a primeira ordem</h3><p>Registre o equipamento e o problema relatado.</p></div>${hasCustomer ? `<button class="button button-primary small" data-action="new-order">Criar primeira ordem</button>` : `<span class="onboarding-requirement">Cadastre um cliente primeiro</span>`}</article>
+        </div>
+        <div class="onboarding-footer"><span>Quer conhecer o fluxo antes de cadastrar seus dados?</span><button class="text-link" data-action="reset-demo">Carregar demonstração <span>→</span></button></div>
+      </section>`;
+  }
+
   function renderHome() {
+    if (!data.orders.length) return renderGettingStarted();
     const metrics = Core.getMetrics(data.orders);
     const hour = new Date().getHours();
     const greeting = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
@@ -312,6 +298,7 @@
   function render() {
     const renderers = { home: renderHome, orders: renderOrders, customers: renderCustomers, catalog: renderCatalog, reports: renderReports, portal: renderPortal, settings: renderSettings };
     viewContainer.innerHTML = (renderers[state.view] || renderHome)();
+    updateShopIdentity();
     updateNavigation();
     updateBadge();
   }
@@ -340,6 +327,13 @@
   }
 
   function openNewOrder(customerId = "") {
+    if (!data.customers.length) {
+      state.view = "home";
+      render();
+      openNewCustomer();
+      toast("Cadastre um cliente primeiro", "Toda ordem precisa ficar vinculada a um cliente.", "error");
+      return;
+    }
     const options = data.customers.map((customer) => `<option value="${esc(customer.id)}" ${customer.id === customerId ? "selected" : ""}>${esc(customer.name)} · ${esc(customer.phone)}</option>`).join("");
     showModal(`<div class="modal-header"><div><h2 id="dialog-title">Nova ordem de serviço</h2><p>Registre o aparelho e o que o cliente relatou.</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><form id="create-order-form"><div class="modal-body"><div class="form-grid"><div class="form-field full"><label for="order-customer">Cliente <span class="required">*</span></label><select id="order-customer" name="customerId" required><option value="">Selecione um cliente</option>${options}</select>${!data.customers.length ? `<span class="field-hint">Cadastre um cliente primeiro.</span>` : ""}</div><div class="form-divider">Equipamento</div><div class="form-field"><label for="order-type">Tipo <span class="required">*</span></label><select id="order-type" name="type" required><option value="">Selecione</option><option>Celular</option><option>Notebook</option><option>Tablet</option><option>Desktop</option><option>Console</option><option>Outro</option></select></div><div class="form-field"><label for="order-brand">Marca <span class="required">*</span></label><input id="order-brand" name="brand" placeholder="Ex.: Apple" required /></div><div class="form-field"><label for="order-model">Modelo <span class="required">*</span></label><input id="order-model" name="model" placeholder="Ex.: iPhone 13" required /></div><div class="form-field"><label for="order-serial">Número de série</label><input id="order-serial" name="serial" placeholder="Opcional" /></div><div class="form-field full"><label for="order-issue">Problema relatado <span class="required">*</span></label><textarea id="order-issue" name="issue" placeholder="Descreva com as palavras do cliente..." required></textarea></div><div class="form-divider">Acompanhamento</div><div class="form-field"><label for="order-due">Previsão inicial</label><input id="order-due" name="dueAt" type="date" min="${new Date().toISOString().slice(0, 10)}" /></div><div class="form-field"><label for="order-quote">Orçamento inicial</label><input id="order-quote" name="quoteAmount" type="number" min="0" step="0.01" placeholder="Deixe em branco se ainda não souber" /></div><p class="form-note">O orçamento pode ser ajustado depois da análise. A ordem começa como “Recebido”.</p></div></div><div class="modal-footer"><span style="color:#a1aaa5;font-size:9px"><span class="required">*</span> Campos obrigatórios</span><div class="modal-footer-right"><button type="button" class="button" data-action="close-modal">Cancelar</button><button class="button button-primary">Criar ordem</button></div></div></form>`, "modal-wide");
   }
@@ -478,14 +472,15 @@
     if (action === "backup") { exportBackup(); return; }
     if (action === "import") { document.getElementById("import-file").click(); return; }
     if (action === "reset-demo") {
-      if (!window.confirm("Restaurar os dados de demonstração? Os registros salvos neste navegador serão substituídos.")) return;
-      const replacement = seededData();
+      const hasSavedData = data.customers.length || data.orders.length || data.services.length || data.shop.owner;
+      if (hasSavedData && !window.confirm("Carregar os dados de demonstração? Os dados salvos neste navegador serão substituídos.")) return;
+      const replacement = Data.createDemo();
       if (!persistChange(() => { data.shop = replacement.shop; data.customers = replacement.customers; data.services = replacement.services; data.orders = replacement.orders; })) return;
-      render(); toast("Demonstração restaurada", "Os exemplos iniciais voltaram para este navegador."); return;
+      render(); toast("Demonstração carregada", "Os exemplos ficam salvos somente neste navegador."); return;
     }
     if (action === "notifications") { toast("Tudo em dia", "Você verá aqui alertas de ordens e aprovações."); return; }
     if (action === "help") { openHelp(); return; }
-    if (action === "profile") { showModal(`<div class="modal-header"><div><h2 id="dialog-title">Rafael Mendes</h2><p>Administrador · ${esc(data.shop.name)}</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><div class="modal-body"><div class="notice-box">Esta é uma experiência de demonstração local. O perfil e as permissões não são protegidos por autenticação de servidor.</div></div><div class="modal-footer"><div class="modal-footer-right"><button class="button button-primary" data-action="close-modal">Fechar</button></div></div>`, "modal-small"); return; }
+    if (action === "profile") { const owner = Core.normalizeText(data.shop.owner) || "Administrador"; showModal(`<div class="modal-header"><div><h2 id="dialog-title">${esc(owner)}</h2><p>Responsável · ${esc(data.shop.name)}</p></div><button class="modal-close" data-action="close-modal" aria-label="Fechar">×</button></div><div class="modal-body"><div class="notice-box">Esta é uma experiência local. Os dados ficam neste navegador; este perfil não usa autenticação de servidor.</div></div><div class="modal-footer"><div class="modal-footer-right"><button class="button button-primary" data-action="close-modal">Fechar</button></div></div>`, "modal-small"); return; }
     if (action === "clear-portal") { state.portalOrder = null; render(); return; }
   }
 

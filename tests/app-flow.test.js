@@ -52,7 +52,7 @@ class StubElement {
   dispatch(name, event = {}) { for (const fn of this.handlers.get(name) || []) fn(event); }
 }
 
-function loadApp() {
+function loadApp({ demo = true } = {}) {
   const elements = new Map();
   const listeners = new Map();
   const storage = new Map();
@@ -98,6 +98,7 @@ function loadApp() {
   });
   const root = __dirname;
   vm.runInContext(fs.readFileSync(path.join(root, "..", "core.js"), "utf8"), context, { filename: "core.js" });
+  vm.runInContext(fs.readFileSync(path.join(root, "..", "data.js"), "utf8"), context, { filename: "data.js" });
   vm.runInContext(fs.readFileSync(path.join(root, "..", "app.js"), "utf8"), context, { filename: "app.js" });
 
   const dispatchClick = (target) => {
@@ -119,8 +120,55 @@ function loadApp() {
     form.dataset = dataset;
     for (const listener of listeners.get("submit") || []) listener({ target: form, preventDefault() {} });
   };
-  return { context, elements, storage, downloads, click, dispatchClick, dispatch, submit, setStorageFailure: (value) => { storageFailure = value; } };
+  const app = { context, elements, storage, downloads, click, dispatchClick, dispatch, submit, setStorageFailure: (value) => { storageFailure = value; } };
+  if (demo) click({ action: "reset-demo" });
+  return app;
 }
+
+test("new user flow: starts empty, configures the shop, and creates the first order", () => {
+  const app = loadApp({ demo: false });
+  const view = app.elements.get("view-container");
+  const modal = app.elements.get("modal-root");
+  const initial = JSON.parse(app.storage.get("ordemcerta-demo-v1"));
+  assert.match(view.innerHTML, /Bem-vindo ao OrdemCerta/);
+  assert.doesNotMatch(view.innerHTML, /Camila Alves|Rafael Mendes/);
+  assert.deepEqual(JSON.parse(JSON.stringify(initial.customers)), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(initial.orders)), []);
+
+  app.click({ action: "new-order" });
+  assert.match(modal.innerHTML, /create-customer-form/);
+  app.submit("create-customer-form", { name: "Ana Ribeiro", phone: "(11) 98888-1122", email: "ana@example.com" });
+  assert.equal(modal.innerHTML, "");
+  assert.match(view.innerHTML, /Criar primeira ordem/);
+
+  app.click({ view: "settings" });
+  app.submit("shop-form", { name: "Oficina Horizonte", owner: "Ana Ribeiro", phone: "(11) 3333-4444" });
+  assert.equal(app.elements.get("workspace-name").textContent, "Oficina Horizonte");
+  assert.equal(app.elements.get("profile-name").textContent, "Ana Ribeiro");
+  assert.equal(app.elements.get("shop-breadcrumb").textContent, "Oficina Horizonte");
+
+  app.click({ view: "home" });
+  app.click({ action: "new-order" });
+  assert.match(modal.innerHTML, /create-order-form/);
+  const savedCustomer = JSON.parse(app.storage.get("ordemcerta-demo-v1")).customers[0];
+  app.submit("create-order-form", {
+    customerId: savedCustomer.id,
+    type: "Celular",
+    brand: "Samsung",
+    model: "Galaxy A55",
+    serial: "SN-A55-019",
+    issue: "Não carrega depois de molhar.",
+    dueAt: "",
+    quoteAmount: "",
+  });
+
+  const saved = JSON.parse(app.storage.get("ordemcerta-demo-v1"));
+  assert.equal(saved.orders.length, 1);
+  assert.equal(saved.orders[0].customerId, savedCustomer.id);
+  assert.equal(saved.orders[0].status, "received");
+  assert.match(modal.innerHTML, /Galaxy A55/);
+  assert.match(app.elements.get("toast-stack").children.at(-1).innerHTML, /Ordem criada/);
+});
 
 test("user flow: creates a customer and completes an order through payment and delivery", async () => {
   const app = loadApp();
