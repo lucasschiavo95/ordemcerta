@@ -26,8 +26,9 @@ flowchart TD
     E --> F[Analisar e registrar diagnóstico]
     F --> G{Vai enviar orçamento?}
     G -- Sim --> H[Montar orçamento e enviar para aprovação]
-    H --> I[Registrar aprovação do cliente]
-    I --> J[Iniciar reparo]
+    H --> I{Resposta do cliente}
+    I -- Aprova --> J[Iniciar reparo]
+    I -- Recusa --> X[Cancelar ordem e registrar recusa]
     G -- Não --> J
     J --> K[Marcar aparelho pronto]
     K --> L{Orçamento tem valor?}
@@ -39,6 +40,7 @@ flowchart TD
 ### Fluxos de apoio
 
 - **Ordens:** pesquisar por código, cliente ou aparelho; filtrar por etapa; abrir detalhes e histórico.
+- **Orçamento recusado:** registrar a recusa encerra a ordem, marca o orçamento como recusado e mantém o evento no histórico.
 - **Cancelamento:** uma ordem pode ser cancelada antes de chegar à etapa de pronto.
 - **Clientes:** guardar contato e consultar o histórico de ordens.
 - **Catálogo:** manter serviços de referência; escolher um serviço preenche a descrição e o preço do orçamento, que continuam editáveis.
@@ -54,22 +56,38 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    HTML[index.html] --> UI[app.js: telas e interações]
-    CSS[styles.css: visual responsivo] --> UI
-    UI --> RULES[core.js: regras e validações]
-    UI --> DATA[data.js: dados vazios e demonstração]
+    HTML[public/index.html] --> UI[public/scripts/app.js: telas e interações]
+    CSS[public/styles/app.css: visual responsivo] --> UI
+    UI --> RULES[public/scripts/core.js: regras e validações]
+    UI --> DATA[public/scripts/data.js: dados vazios e demonstração]
     UI <--> STORE[(localStorage)]
     TESTS[tests/] --> RULES
     TESTS --> UI
 ```
 
-- `index.html` — estrutura da aplicação e carregamento dos scripts.
-- `styles.css` — componentes, estados e ajustes para telas menores.
-- `app.js` — renderização, navegação, formulários, modais e persistência.
-- `core.js` — criação de ordens, transições de status, pagamentos, busca e validação de cópias.
-- `data.js` — estado vazio para primeira visita e registros usados na demonstração.
-- `server.js` — servidor HTTP local, sem dependências de runtime.
-- `tests/` — testes das regras e dos fluxos da interface.
+```text
+public/
+  index.html
+  scripts/
+    app.js
+    core.js
+    data.js
+  styles/
+    app.css
+server.js
+tests/
+  flows/app-flow.test.js
+  unit/core.test.js
+```
+
+- `public/index.html` — estrutura da aplicação e carregamento dos assets.
+- `public/styles/app.css` — componentes, estados e ajustes para telas menores.
+- `public/scripts/app.js` — renderização, navegação, formulários, modais e persistência.
+- `public/scripts/core.js` — criação de ordens, transições, orçamento, pagamento, busca e validação de cópias.
+- `public/scripts/data.js` — estado vazio para primeira visita e registros usados na demonstração.
+- `server.js` — servidor HTTP local, servindo apenas os arquivos de `public/`.
+- `tests/unit/` — testes das regras de negócio.
+- `tests/flows/` — testes dos caminhos completos na interface.
 
 ## Dados e limitações atuais
 
@@ -88,4 +106,4 @@ npm run check
 npm test
 ```
 
-Os testes cobrem o primeiro acesso com armazenamento vazio, configuração da oficina, cadastro do cliente, criação da primeira ordem, busca, navegação móvel, diagnóstico, orçamento, pagamento e entrega.
+Os testes cobrem o primeiro acesso com armazenamento vazio, configuração da oficina, cadastro do cliente, criação da primeira ordem, busca, navegação móvel, diagnóstico, aprovação e recusa de orçamento, pagamento, entrega e consulta local. Também verificam o servidor estático, os assets reorganizados, métodos HTTP aceitos e bloqueio de caminhos fora de `public/`.

@@ -96,10 +96,11 @@ function loadApp({ demo = true } = {}) {
     setTimeout: () => 1,
     clearTimeout: () => {},
   });
-  const root = __dirname;
-  vm.runInContext(fs.readFileSync(path.join(root, "..", "core.js"), "utf8"), context, { filename: "core.js" });
-  vm.runInContext(fs.readFileSync(path.join(root, "..", "data.js"), "utf8"), context, { filename: "data.js" });
-  vm.runInContext(fs.readFileSync(path.join(root, "..", "app.js"), "utf8"), context, { filename: "app.js" });
+  const root = path.resolve(__dirname, "..", "..");
+  const scripts = path.join(root, "public", "scripts");
+  vm.runInContext(fs.readFileSync(path.join(scripts, "core.js"), "utf8"), context, { filename: "core.js" });
+  vm.runInContext(fs.readFileSync(path.join(scripts, "data.js"), "utf8"), context, { filename: "data.js" });
+  vm.runInContext(fs.readFileSync(path.join(scripts, "app.js"), "utf8"), context, { filename: "app.js" });
 
   const dispatchClick = (target) => {
     for (const listener of listeners.get("click") || []) listener({ target });
@@ -260,6 +261,27 @@ test("user flow: order search and mobile navigation remain usable", () => {
   app.elements.get("sidebar-backdrop").dispatch("click");
   assert.equal(app.elements.get("sidebar").classList.contains("open"), false);
   assert.equal(app.context.document.body.style.overflow, "");
+});
+
+test("user flow: records a rejected quote, cancels the order, and shows the result to the customer", () => {
+  const app = loadApp();
+  const orderId = "ord_demo_1046";
+  const order = JSON.parse(app.storage.get("ordemcerta-demo-v1")).orders.find((item) => item.id === orderId);
+  app.click({ action: "open-order", id: orderId });
+  assert.match(app.elements.get("modal-root").innerHTML, /data-action="decline-quote"/);
+
+  app.click({ action: "decline-quote", id: orderId });
+  const savedOrder = JSON.parse(app.storage.get("ordemcerta-demo-v1")).orders.find((item) => item.id === orderId);
+  assert.equal(savedOrder.status, "canceled");
+  assert.equal(savedOrder.quote.status, "declined");
+  assert.equal(savedOrder.timeline.at(-1).title, "Orçamento recusado");
+  assert.match(app.elements.get("modal-root").innerHTML, /Recusado/);
+
+  app.click({ action: "close-modal" });
+  app.click({ view: "portal" });
+  app.submit("portal-form", { code: order.code, phone: "8092" });
+  assert.match(app.elements.get("portal-result").innerHTML, /A ordem foi encerrada após a recusa/);
+  assert.match(app.elements.get("portal-result").innerHTML, /Cancelado/);
 });
 
 test("user flow: a failed local save does not keep unsaved customer data", () => {
