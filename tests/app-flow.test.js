@@ -165,6 +165,7 @@ test("new user flow: starts empty, configures the shop, and creates the first or
   const saved = JSON.parse(app.storage.get("ordemcerta-demo-v1"));
   assert.equal(saved.orders.length, 1);
   assert.equal(saved.orders[0].customerId, savedCustomer.id);
+  assert.equal(saved.orders[0].assignedTo, "Ana Ribeiro");
   assert.equal(saved.orders[0].status, "received");
   assert.match(modal.innerHTML, /Galaxy A55/);
   assert.match(app.elements.get("toast-stack").children.at(-1).innerHTML, /Ordem criada/);

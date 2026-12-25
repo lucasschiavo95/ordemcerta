@@ -8,6 +8,7 @@ test("creates a well-formed service order and sequential code", () => {
   assert.equal(result.order.code, "OC-26-1045");
   assert.equal(result.order.quote.amount, 350);
   assert.equal(result.order.status, "received");
+  assert.equal(result.order.assignedTo, "Equipe da oficina");
 });
 
 test("rejects incomplete orders with field-level errors", () => {

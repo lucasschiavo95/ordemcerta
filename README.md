@@ -1,47 +1,91 @@
 # OrdemCerta
 
-MVP demonstrável de gestão para assistência técnica. Feito sem dependências externas de JavaScript: HTML, CSS e JS nativos, com persistência no `localStorage` do navegador.
+Aplicação local para organizar uma assistência técnica: clientes, aparelhos, ordens de serviço, orçamento, pagamento e retirada. O projeto não depende de bibliotecas JavaScript externas e guarda os dados no navegador.
 
-## Executar
+## Como executar
 
-1. Abra um terminal nesta pasta.
-2. Rode `npm start` (ou `node server.js`).
-3. Acesse `http://127.0.0.1:4173`.
+Requisitos: Node.js instalado.
 
-Também é possível abrir `index.html` diretamente, mas alguns recursos de navegador funcionam melhor servido por HTTP local.
+```powershell
+npm start
+```
 
-## Primeiro acesso
+Abra [http://127.0.0.1:4173](http://127.0.0.1:4173). Não é preciso instalar pacotes com `npm install`: o servidor usa módulos nativos do Node.js.
 
-Uma instalação nova começa vazia para não misturar dados de exemplo com os da oficina. A tela inicial orienta a configurar a assistência, cadastrar o primeiro cliente e abrir uma ordem. Se quiser explorar antes, use **Carregar demonstração**; isso substitui os dados salvos neste navegador e pede confirmação quando já existe conteúdo.
+## Fluxo para quem usa
 
-O código separa as regras e validações em `core.js`, os dados iniciais e de demonstração em `data.js`, e as telas e interações em `app.js`.
+Uma instalação nova começa sem registros de exemplo. A página inicial mostra o caminho para preparar a oficina e criar a primeira ordem. A configuração da oficina é opcional; o cadastro de um cliente é necessário para abrir uma ordem.
 
-## Fluxos disponíveis
+```mermaid
+flowchart TD
+    A[Primeiro acesso] --> B{Configurar a oficina agora?}
+    B -- Sim --> C[Salvar nome e responsável]
+    B -- Depois --> D[Adicionar cliente e telefone]
+    C --> D
+    D --> E[Receber aparelho e abrir ordem]
+    E --> F[Analisar e registrar diagnóstico]
+    F --> G{Vai enviar orçamento?}
+    G -- Sim --> H[Montar orçamento e enviar para aprovação]
+    H --> I[Registrar aprovação do cliente]
+    I --> J[Iniciar reparo]
+    G -- Não --> J
+    J --> K[Marcar aparelho pronto]
+    K --> L{Orçamento tem valor?}
+    L -- Sim --> M[Registrar pagamento]
+    M --> N[Marcar como entregue]
+    L -- Não --> N
+```
 
-- Dashboard com ordens ativas, aprovações pendentes, pagamentos recebidos e aparelhos prontos.
-- Criação, busca, filtro e acompanhamento de ordens de serviço.
-- Cadastro de clientes e histórico de atendimento.
-- Fluxo de ordem: recebido → análise → orçamento → aprovação → reparo → pronto → pagamento → entrega.
-- Registro e edição do diagnóstico técnico na etapa de análise, com histórico na ordem.
-- Orçamento pode partir de um serviço do catálogo, preenchendo valor e descrição como referência ajustável.
-- Consulta do cliente com código da ordem e os quatro últimos dígitos do telefone.
-- Catálogo editável de serviços, relatórios e exportação CSV.
-- Anexos de foto com redução local, observações na linha do tempo e cópia de segurança JSON.
-- Busca global por ordem, equipamento e cliente, com filtros por etapa.
-- Layout responsivo, menu móvel que fecha por toque fora ou `Esc`, foco visível e diálogos operáveis pelo teclado.
-- Atalhos de teclado: `Ctrl/Cmd + K` para buscar e `Esc` para fechar diálogo ou menu móvel.
-- Cópias JSON validadas antes da restauração; salvamentos locais falhos são revertidos em memória.
-- Alterações feitas em outra aba do mesmo navegador aparecem sem recarregar a página.
+### Fluxos de apoio
 
-## Testes
+- **Ordens:** pesquisar por código, cliente ou aparelho; filtrar por etapa; abrir detalhes e histórico.
+- **Cancelamento:** uma ordem pode ser cancelada antes de chegar à etapa de pronto.
+- **Clientes:** guardar contato e consultar o histórico de ordens.
+- **Catálogo:** manter serviços de referência; escolher um serviço preenche a descrição e o preço do orçamento, que continuam editáveis.
+- **Consulta de reparo:** procurar uma ordem pelo código e pelos quatro últimos dígitos do telefone cadastrado. Funciona somente com dados locais deste navegador.
+- **Relatórios:** ver volume por etapa, valores pagos, valores aprovados ainda pendentes e ordens entregues.
+- **Pagamento:** pode ser registrado enquanto o reparo está em andamento ou depois que o aparelho fica pronto.
+- **Cópias:** exportar ordens em CSV; baixar ou restaurar uma cópia completa em JSON.
+- **Demonstração:** carregar registros de exemplo para explorar o fluxo. O app pede confirmação se já houver dados salvos.
+- **Uso acessível:** layout responsivo, menu móvel, foco visível, diálogos com navegação por teclado, `Ctrl/Cmd + K` para buscar e `Esc` para fechar.
+- **Abas:** alterações na mesma origem aparecem nas outras abas abertas do navegador.
+
+## Organização do código
+
+```mermaid
+flowchart LR
+    HTML[index.html] --> UI[app.js: telas e interações]
+    CSS[styles.css: visual responsivo] --> UI
+    UI --> RULES[core.js: regras e validações]
+    UI --> DATA[data.js: dados vazios e demonstração]
+    UI <--> STORE[(localStorage)]
+    TESTS[tests/] --> RULES
+    TESTS --> UI
+```
+
+- `index.html` — estrutura da aplicação e carregamento dos scripts.
+- `styles.css` — componentes, estados e ajustes para telas menores.
+- `app.js` — renderização, navegação, formulários, modais e persistência.
+- `core.js` — criação de ordens, transições de status, pagamentos, busca e validação de cópias.
+- `data.js` — estado vazio para primeira visita e registros usados na demonstração.
+- `server.js` — servidor HTTP local, sem dependências de runtime.
+- `tests/` — testes das regras e dos fluxos da interface.
+
+## Dados e limitações atuais
+
+O app salva tudo em `localStorage` neste navegador. As alterações entre abas do mesmo navegador são sincronizadas, mas os dados não são enviados a um servidor nem compartilhados entre dispositivos. Limpar os dados do navegador pode removê-los; baixe uma cópia JSON regularmente.
+
+O portal de consulta é uma demonstração local. Ainda não há contas, autenticação, permissões por usuário, banco de dados central, acesso público para clientes ou envio real de WhatsApp. Por isso, esta versão serve para protótipo e avaliação do fluxo, não para guardar dados reais de clientes.
+
+## Estado do projeto
+
+O MVP já cobre a rotina principal de uma assistência e pode ser explorado localmente com dados vazios ou com a demonstração. As regras críticas de orçamento, transição, pagamento e entrega têm testes automatizados. Para virar um serviço de produção, os próximos blocos são uma API com banco de dados, autenticação e separação dos dados por oficina; depois, consulta pública e integrações de mensagem.
+
+## Verificações
 
 ```powershell
 npm run check
 npm test
 ```
 
-A suíte de fluxos cobre também uma primeira visita sem dados, incluindo o bloqueio amigável para abrir ordem sem cliente, configuração da oficina, cadastro e criação da primeira ordem.
-
-## Limite desta versão
-
-Este é um protótipo funcional para uso local e demonstração. Os dados ficam neste navegador; não há API, login seguro, sincronização entre dispositivos, envio real de WhatsApp ou link público de consulta. A tela de consulta usa somente os registros locais desta demonstração. Não use dados reais de clientes até conectar um backend com autenticação, controle de acesso e cópias de segurança adequadas.
+Os testes cobrem o primeiro acesso com armazenamento vazio, configuração da oficina, cadastro do cliente, criação da primeira ordem, busca, navegação móvel, diagnóstico, orçamento, pagamento e entrega.
