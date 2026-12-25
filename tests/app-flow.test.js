@@ -159,3 +159,14 @@ test("user flow: backdrop clicks do not close a dialog clicked inside", () => {
   app.dispatchClick(innerTarget);
   assert.equal(app.elements.get("modal-root").innerHTML, before);
 });
+test("user flow: the order code is a keyboard-operable action", () => {
+  const app = loadApp();
+  const view = app.elements.get("view-container");
+  assert.match(view.innerHTML, /<button type="button" class="order-link order-code"[^>]*aria-label="Abrir ordem OC-26-1048"/);
+  const orderButton = new StubElement("order-link");
+  orderButton.dataset = { action: "open-order", id: "ord_demo_1048" };
+  orderButton.closest = (selector) => selector.includes("[data-action") ? orderButton : null;
+  app.dispatchClick(orderButton);
+  assert.match(app.elements.get("modal-root").innerHTML, /id="dialog-title"/);
+  assert.match(app.elements.get("modal-root").innerHTML, /OC-26-1048/);
+});
