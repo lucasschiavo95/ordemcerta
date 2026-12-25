@@ -100,6 +100,8 @@ function loadApp({ demo = true } = {}) {
   const scripts = path.join(root, "public", "scripts");
   vm.runInContext(fs.readFileSync(path.join(scripts, "core.js"), "utf8"), context, { filename: "core.js" });
   vm.runInContext(fs.readFileSync(path.join(scripts, "data.js"), "utf8"), context, { filename: "data.js" });
+  vm.runInContext(fs.readFileSync(path.join(scripts, "views.js"), "utf8"), context, { filename: "views.js" });
+  vm.runInContext(fs.readFileSync(path.join(scripts, "dialogs.js"), "utf8"), context, { filename: "dialogs.js" });
   vm.runInContext(fs.readFileSync(path.join(scripts, "app.js"), "utf8"), context, { filename: "app.js" });
 
   const dispatchClick = (target) => {

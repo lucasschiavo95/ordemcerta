@@ -15,15 +15,25 @@ test("static server serves organized assets and keeps requests inside public", a
   const home = await fetch(baseUrl);
   assert.equal(home.status, 200);
   assert.match(home.headers.get("content-type"), /text\/html/);
-  assert.match(await home.text(), /scripts\/app\.js/);
+  const markup = await home.text();
+  for (const scriptName of ["core", "data", "views", "dialogs", "app"]) {
+    assert.match(markup, new RegExp(`scripts/${scriptName}\\.js`));
+    const script = await fetch(`${baseUrl}/scripts/${scriptName}.js`);
+    assert.equal(script.status, 200, `${scriptName}.js should be served`);
+    assert.match(script.headers.get("content-type"), /javascript/);
+  }
 
-  const script = await fetch(`${baseUrl}/scripts/core.js`);
-  assert.equal(script.status, 200);
-  assert.match(script.headers.get("content-type"), /javascript/);
+  const stylesheet = await fetch(`${baseUrl}/styles/app.css`);
+  assert.equal(stylesheet.status, 200);
+  assert.match(stylesheet.headers.get("content-type"), /text\/css/);
 
   const outsidePublic = await fetch(`${baseUrl}/%2e%2e%2fREADME.md`);
   assert.equal(outsidePublic.status, 403);
 
   const unsupportedMethod = await fetch(baseUrl, { method: "POST" });
   assert.equal(unsupportedMethod.status, 405);
+
+  const head = await fetch(baseUrl, { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
 });
