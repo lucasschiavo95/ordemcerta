@@ -532,7 +532,7 @@
     const form = event.target;
     const values = Object.fromEntries(new FormData(form).entries());
     if (form.id === "create-order-form") {
-      const result = Core.createOrder(values, data.orders);
+      const result = Core.createOrder({ ...values, assignedTo: data.shop.owner }, data.orders);
       if (!result.ok) { toast("Confira os campos", Object.values(result.errors)[0], "error"); return; }
       if (!persistChange(() => { data.orders.push(result.order); })) return; closeModal(); setView("orders"); toast("Ordem criada", `${result.order.code} já está no acompanhamento.`); openOrderDetail(result.order.id); return;
     }

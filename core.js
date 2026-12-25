@@ -72,7 +72,7 @@
       createdAt,
       updatedAt: createdAt,
       dueAt,
-      assignedTo: normalizeText(input.assignedTo) || "Rafael Mendes",
+      assignedTo: normalizeText(input.assignedTo) || "Equipe da oficina",
       observations: normalizeText(input.observations),
       attachments: [],
       timeline: [{ at: createdAt, title: "Equipamento recebido", detail: "Ordem aberta e aguardando análise." }],
