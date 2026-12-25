@@ -10,6 +10,12 @@ MVP demonstrável de gestão para assistência técnica. Feito sem dependências
 
 Também é possível abrir `index.html` diretamente, mas alguns recursos de navegador funcionam melhor servido por HTTP local.
 
+## Primeiro acesso
+
+Uma instalação nova começa vazia para não misturar dados de exemplo com os da oficina. A tela inicial orienta a configurar a assistência, cadastrar o primeiro cliente e abrir uma ordem. Se quiser explorar antes, use **Carregar demonstração**; isso substitui os dados salvos neste navegador e pede confirmação quando já existe conteúdo.
+
+O código separa as regras e validações em `core.js`, os dados iniciais e de demonstração em `data.js`, e as telas e interações em `app.js`.
+
 ## Fluxos disponíveis
 
 - Dashboard com ordens ativas, aprovações pendentes, pagamentos recebidos e aparelhos prontos.
@@ -33,6 +39,8 @@ Também é possível abrir `index.html` diretamente, mas alguns recursos de nave
 npm run check
 npm test
 ```
+
+A suíte de fluxos cobre também uma primeira visita sem dados, incluindo o bloqueio amigável para abrir ordem sem cliente, configuração da oficina, cadastro e criação da primeira ordem.
 
 ## Limite desta versão
 

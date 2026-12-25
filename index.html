@@ -18,8 +18,8 @@
         </a>
 
         <div class="workspace-switcher">
-          <span class="workspace-avatar">OF</span>
-          <span class="workspace-copy"><strong>Oficina do Felipe</strong><small>Espaço de demonstração</small></span>
+          <span class="workspace-avatar" id="workspace-avatar">MA</span>
+          <span class="workspace-copy"><strong id="workspace-name">Minha assistência</strong><small id="workspace-caption">Dados salvos neste navegador</small></span>
         </div>
 
         <nav class="main-nav" aria-label="Navegação principal">
@@ -36,8 +36,8 @@
         <div class="sidebar-bottom">
           <button class="nav-item" data-view="settings"><span class="nav-icon" data-icon="settings"></span><span>Configurações</span></button>
           <div class="help-card"><span class="help-bulb">✦</span><strong>Precisa de uma mão?</strong><p>Veja como deixar sua rotina mais leve.</p><button class="text-link" id="help-button">Acessar guia <span>→</span></button></div>
-          <button class="profile-button" id="profile-button" aria-label="Perfil de Rafael Mendes">
-            <span class="profile-avatar">RM</span><span class="profile-copy"><strong>Rafael Mendes</strong><small>Administrador</small></span><span class="profile-more">•••</span>
+          <button class="profile-button" id="profile-button" aria-label="Perfil da assistência">
+            <span class="profile-avatar" id="profile-avatar">AD</span><span class="profile-copy"><strong id="profile-name">Administrador</strong><small>Responsável pela oficina</small></span><span class="profile-more">•••</span>
           </button>
         </div>
       </aside>
@@ -46,7 +46,7 @@
       <main class="main-area">
         <header class="topbar">
           <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false"><span data-icon="menu"></span></button>
-          <div class="breadcrumbs"><span>Oficina do Felipe</span><span class="crumb-sep">/</span><strong id="crumb-current">Visão geral</strong></div>
+          <div class="breadcrumbs"><span id="shop-breadcrumb">Minha assistência</span><span class="crumb-sep">/</span><strong id="crumb-current">Visão geral</strong></div>
           <div class="topbar-actions">
             <label class="global-search"><span data-icon="search" aria-hidden="true"></span><input id="global-search" type="search" aria-label="Buscar ordem ou cliente" placeholder="Buscar ordem, cliente..." autocomplete="off" /><kbd aria-hidden="true">⌘ K</kbd></label>
             <button class="icon-button notification-button" id="notifications-button" aria-label="Notificações"><span data-icon="bell"></span><i></i></button>
@@ -63,6 +63,7 @@
     <div class="toast-stack" id="toast-stack" role="status" aria-live="polite" aria-atomic="false"></div>
     <input type="file" id="import-file" accept="application/json,.json" hidden />
     <script src="./core.js"></script>
+    <script src="./data.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>
