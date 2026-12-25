@@ -126,6 +126,9 @@ h1 { margin-bottom: 5px; font: 700 25px/1.25 var(--display); letter-spacing: -.8
 .data-table tbody tr[data-action="open-order"], .clickable-row { cursor: pointer; }
 .data-table tbody tr[data-action="open-order"]:hover, .clickable-row:hover { background: #fbfcfb; }
 .order-code { color: #41554d; font-weight: 700; white-space: nowrap; }
+.order-link { display: inline; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.order-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.order-link:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 2px; }
 .cell-primary { display: block; color: #36423e; font-size: 10px; font-weight: 700; }
 .cell-secondary { display: block; margin-top: 2px; color: #9aa39f; font-size: 9px; }
 .money { color: #3a4742; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
