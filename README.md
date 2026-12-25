@@ -19,7 +19,11 @@ Também é possível abrir `index.html` diretamente, mas alguns recursos de nave
 - Consulta do cliente com código da ordem e os quatro últimos dígitos do telefone.
 - Catálogo editável de serviços, relatórios e exportação CSV.
 - Anexos de foto com redução local, observações na linha do tempo e cópia de segurança JSON.
-- Layout responsivo e atalhos de teclado: `Ctrl/Cmd + K` para busca, `Esc` para fechar diálogo.
+- Busca global por ordem, equipamento e cliente, com filtros por etapa.
+- Layout responsivo, menu móvel que fecha por toque fora ou `Esc`, foco visível e diálogos operáveis pelo teclado.
+- Atalhos de teclado: `Ctrl/Cmd + K` para buscar e `Esc` para fechar diálogo ou menu móvel.
+- Cópias JSON validadas antes da restauração; salvamentos locais falhos são revertidos em memória.
+- Alterações feitas em outra aba do mesmo navegador aparecem sem recarregar a página.
 
 ## Testes
 
@@ -30,4 +34,4 @@ npm test
 
 ## Limite desta versão
 
-Este é um protótipo funcional para uso local e demonstração. Os dados ficam neste navegador; não há API, login seguro, sincronização entre dispositivos, envio real de WhatsApp ou link público. Não use dados reais de clientes até conectar um backend com autenticação, controle de acesso e cópias de segurança adequadas.
+Este é um protótipo funcional para uso local e demonstração. Os dados ficam neste navegador; não há API, login seguro, sincronização entre dispositivos, envio real de WhatsApp ou link público de consulta. A tela de consulta usa somente os registros locais desta demonstração. Não use dados reais de clientes até conectar um backend com autenticação, controle de acesso e cópias de segurança adequadas.

@@ -17,6 +17,12 @@ test("rejects incomplete orders with field-level errors", () => {
   assert.ok(result.errors.issue);
 });
 
+test("rejects negative and non-numeric initial quotes", () => {
+  const input = { customerId: "c1", type: "Celular", brand: "Samsung", model: "S23", issue: "Tela quebrada" };
+  assert.equal(core.createOrder({ ...input, quoteAmount: "-20" }).errors.quoteAmount, "Informe um orçamento igual ou maior que zero.");
+  assert.equal(core.createOrder({ ...input, quoteAmount: "inválido" }).ok, false);
+});
+
 test("enforces approval before repair when a quote exists", () => {
   const order = { status: "awaiting_approval", quote: { amount: 200, status: "sent" }, timeline: [] };
   const denied = core.transitionOrder(order, "repairing", new Date("2026-12-24T12:00:00Z"));
@@ -42,15 +48,26 @@ test("requires payment before delivery", () => {
   assert.equal(core.transitionOrder(paid.order, "delivered").ok, true);
 });
 
+test("allows delivery without payment for a zero-value order", () => {
+  const order = { status: "ready", quote: { amount: 0 }, payment: { status: "pending" }, timeline: [] };
+  assert.equal(core.transitionOrder(order, "delivered").ok, true);
+});
+
 test("records payment once and calculates current-month revenue", () => {
   const now = new Date("2026-12-24T12:00:00Z");
   const order = { id: "o1", status: "repairing", quote: { amount: 420 }, payment: { status: "pending" }, timeline: [], createdAt: now.toISOString() };
   const paid = core.markPaid(order, "Cartão", now);
   assert.equal(paid.ok, true);
+  assert.equal(paid.order.payment.paidAt, now.toISOString());
   assert.equal(core.markPaid(paid.order, "Cartão", now).ok, false);
   const metrics = core.getMetrics([paid.order], now);
   assert.equal(metrics.revenue, 420);
   assert.equal(metrics.activeCount, 1);
+});
+
+test("blocks payment after delivery", () => {
+  const order = { status: "delivered", quote: { amount: 100 }, payment: { status: "pending" }, timeline: [] };
+  assert.equal(core.markPaid(order).ok, false);
 });
 
 test("searches by order, device, customer, and phone", () => {
@@ -58,4 +75,16 @@ test("searches by order, device, customer, and phone", () => {
   assert.equal(core.matchesQuery(order, { name: "Camila Alves", phone: "11999990000" }, "Camila"), true);
   assert.equal(core.matchesQuery(order, { name: "Camila Alves", phone: "11999990000" }, "iPhone"), true);
   assert.equal(core.matchesQuery(order, { name: "Camila Alves", phone: "11999990000" }, "inexistente"), false);
+});
+
+test("validates backup references, statuses, and numeric amounts", () => {
+  const valid = {
+    shop: { name: "Oficina" },
+    customers: [{ id: "c1", name: "Cliente", phone: "11999990000" }],
+    orders: [{ id: "o1", code: "OC-26-1041", customerId: "c1", status: "received", device: { type: "Celular", brand: "Apple", model: "iPhone" }, quote: { amount: 0 }, payment: { status: "pending" }, timeline: [], attachments: [] }],
+    services: [{ id: "s1", name: "Diagnóstico", price: 0 }],
+  };
+  assert.equal(core.validateSnapshot(valid).ok, true);
+  assert.match(core.validateSnapshot({ ...valid, orders: [{ ...valid.orders[0], customerId: "missing" }] }).error, /sem um cliente/);
+  assert.match(core.validateSnapshot({ ...valid, orders: [{ ...valid.orders[0], status: "unknown" }] }).error, /status desconhecido/);
 });

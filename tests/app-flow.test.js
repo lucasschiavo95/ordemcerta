@@ -13,6 +13,11 @@ class StubElement {
     this.dataset = {};
     this.style = {};
     this.children = [];
+    this.attributes = {};
+    this.hidden = false;
+    this.isConnected = true;
+    this.handlers = new Map();
+    this.queries = new Map();
     this.className = "";
     const classes = new Set();
     this.classList = {
@@ -26,19 +31,32 @@ class StubElement {
       },
     };
   }
-  querySelector() { return new StubElement("modal-focus-target"); }
+  querySelector(selector) {
+    if (!this.queries.has(selector)) this.queries.set(selector, new StubElement("modal-focus-target"));
+    return this.queries.get(selector);
+  }
+  querySelectorAll(selector = "") { return this.queries.get(`all:${selector}`) || []; }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  removeAttribute(name) { delete this.attributes[name]; }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  contains(node) { return node === this || this.children.includes(node); }
   setSelectionRange() {}
-  focus() {}
+  focus() { this.focused = true; }
   appendChild(node) { this.children.push(node); }
   remove() {}
   click() {}
-  addEventListener() {}
+  addEventListener(name, fn) {
+    if (!this.handlers.has(name)) this.handlers.set(name, []);
+    this.handlers.get(name).push(fn);
+  }
+  dispatch(name, event = {}) { for (const fn of this.handlers.get(name) || []) fn(event); }
 }
 
 function loadApp() {
   const elements = new Map();
   const listeners = new Map();
   const storage = new Map();
+  let storageFailure = false;
   const getElementById = (id) => {
     if (!elements.has(id)) elements.set(id, new StubElement(id));
     return elements.get(id);
@@ -62,10 +80,13 @@ function loadApp() {
     window: { confirm: () => true },
     localStorage: {
       getItem: (key) => storage.get(key) ?? null,
-      setItem: (key, value) => storage.set(key, String(value)),
+      setItem: (key, value) => {
+        if (storageFailure) throw new Error("Storage full");
+        storage.set(key, String(value));
+      },
     },
     FormData: FakeFormData,
-    console,
+    console: { warn() {}, error() {} },
     Date,
     Math,
     JSON,
@@ -81,6 +102,9 @@ function loadApp() {
   const dispatchClick = (target) => {
     for (const listener of listeners.get("click") || []) listener({ target });
   };
+  const dispatch = (name, event) => {
+    for (const listener of listeners.get(name) || []) listener(event);
+  };
   const click = (dataset, { isBackdrop = false } = {}) => {
     const target = new StubElement("click-target");
     target.dataset = dataset;
@@ -94,16 +118,18 @@ function loadApp() {
     form.dataset = dataset;
     for (const listener of listeners.get("submit") || []) listener({ target: form, preventDefault() {} });
   };
-  return { context, elements, storage, click, dispatchClick, submit };
+  return { context, elements, storage, click, dispatchClick, dispatch, submit, setStorageFailure: (value) => { storageFailure = value; } };
 }
 
 test("user flow: creates a customer and completes an order through payment and delivery", () => {
   const app = loadApp();
   const view = app.elements.get("view-container");
   const modal = app.elements.get("modal-root");
-  assert.match(view.innerHTML, /Bom dia, Rafael/);
+  assert.match(view.innerHTML, /(?:Bom dia|Boa tarde|Boa noite), Rafael Mendes/);
 
   app.click({ view: "customers" });
+  assert.match(view.innerHTML, /class="customer-card"/);
+  assert.match(view.innerHTML, /<button type="button" class="customer-card"/);
   app.click({ action: "new-customer" });
   assert.match(modal.innerHTML, /create-customer-form/);
   app.submit("create-customer-form", { name: "Marina Oliveira", phone: "(11) 98888-1122", email: "marina@example.com" });
@@ -143,6 +169,61 @@ test("user flow: creates a customer and completes an order through payment and d
   app.submit("portal-form", { code: order.code, phone: "1122" });
   assert.match(app.elements.get("portal-result").innerHTML, new RegExp(order.code));
   assert.match(app.elements.get("portal-result").innerHTML, /iPhone 15/);
+});
+
+test("user flow: order search and mobile navigation remain usable", () => {
+  const app = loadApp();
+  const search = new StubElement("global-search");
+  search.value = "Camila";
+  app.dispatch("input", { target: search });
+  const view = app.elements.get("view-container").innerHTML;
+  assert.match(view, /OC-26-1048/);
+  assert.match(view, /id="orders-search"[^>]*value="Camila"/);
+  assert.match(view, /Canceladas/);
+
+  app.elements.get("mobile-menu").dispatch("click");
+  assert.equal(app.elements.get("sidebar").classList.contains("open"), true);
+  assert.equal(app.elements.get("mobile-menu").attributes["aria-expanded"], "true");
+  assert.equal(app.elements.get("sidebar-backdrop").hidden, false);
+  assert.equal(app.context.document.body.style.overflow, "hidden");
+  app.elements.get("sidebar-backdrop").dispatch("click");
+  assert.equal(app.elements.get("sidebar").classList.contains("open"), false);
+  assert.equal(app.context.document.body.style.overflow, "");
+});
+
+test("user flow: a failed local save does not keep unsaved customer data", () => {
+  const app = loadApp();
+  app.click({ action: "new-customer" });
+  app.setStorageFailure(true);
+  app.submit("create-customer-form", { name: "Cliente Temporário", phone: "(11) 98888-1122", email: "" });
+  const saved = JSON.parse(app.storage.get("ordemcerta-demo-v1"));
+  assert.equal(saved.customers.some((customer) => customer.name === "Cliente Temporário"), false);
+  assert.match(app.elements.get("modal-root").innerHTML, /create-customer-form/);
+});
+
+test("user flow: dialogs keep keyboard focus inside until closed", () => {
+  const app = loadApp();
+  app.click({ action: "new-order" });
+  let prevented = false;
+  app.dispatch("keydown", { key: "Tab", shiftKey: false, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(app.elements.get("modal-root").querySelector(".modal").focused, true);
+});
+
+test("user flow: mobile navigation traps keyboard focus while open", () => {
+  const app = loadApp();
+  const sidebar = app.context.document.getElementById("sidebar");
+  const first = new StubElement("first-menu-item");
+  const last = new StubElement("last-menu-item");
+  sidebar.querySelectorAll = () => [first, last];
+  sidebar.contains = (node) => node === first || node === last;
+  app.elements.get("mobile-menu").dispatch("click");
+  app.context.document.activeElement = last;
+
+  let prevented = false;
+  app.dispatch("keydown", { key: "Tab", shiftKey: false, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(first.focused, true);
 });
 
 test("user flow: backdrop clicks do not close a dialog clicked inside", () => {
