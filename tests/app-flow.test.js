@@ -185,8 +185,10 @@ test("user flow: order search and mobile navigation remain usable", () => {
   assert.equal(app.elements.get("sidebar").classList.contains("open"), true);
   assert.equal(app.elements.get("mobile-menu").attributes["aria-expanded"], "true");
   assert.equal(app.elements.get("sidebar-backdrop").hidden, false);
+  assert.equal(app.context.document.body.style.overflow, "hidden");
   app.elements.get("sidebar-backdrop").dispatch("click");
   assert.equal(app.elements.get("sidebar").classList.contains("open"), false);
+  assert.equal(app.context.document.body.style.overflow, "");
 });
 
 test("user flow: a failed local save does not keep unsaved customer data", () => {

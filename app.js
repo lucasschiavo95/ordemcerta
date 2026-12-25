@@ -196,6 +196,7 @@
     trigger.setAttribute("aria-expanded", "false");
     backdrop.classList.remove("visible");
     backdrop.hidden = true;
+    document.body.style.overflow = modalRoot.innerHTML ? "hidden" : "";
   }
   function toggleSidebar() {
     const sidebar = document.getElementById("sidebar");
@@ -206,6 +207,7 @@
     trigger.setAttribute("aria-expanded", String(open));
     backdrop.hidden = !open;
     backdrop.classList.toggle("visible", open);
+    document.body.style.overflow = open || modalRoot.innerHTML ? "hidden" : "";
     if (open) sidebar.querySelector(".nav-item")?.focus();
   }
   function focusableWithin(container) {
@@ -323,7 +325,7 @@
   }
   function closeModal() {
     modalRoot.innerHTML = "";
-    document.body.style.overflow = "";
+    document.body.style.overflow = document.getElementById("sidebar").classList.contains("open") ? "hidden" : "";
     state.activeOrderId = null;
     const target = state.returnFocus;
     state.returnFocus = null;
